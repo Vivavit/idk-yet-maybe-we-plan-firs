@@ -137,6 +137,18 @@ function normalizeProject(raw: Project): Project {
     ...raw,
     fullScript: raw.fullScript ?? "",
     passcode: raw.passcode ?? "",
+    scenes: Array.isArray(raw.scenes) ? raw.scenes : [],
+    shots: Array.isArray(raw.shots)
+      ? raw.shots.map((sh) => ({
+          ...sh,
+          takes: Array.isArray(sh.takes) ? sh.takes : [],
+        }))
+      : [],
+    references: Array.isArray(raw.references) ? raw.references : [],
+    prepItems: Array.isArray(raw.prepItems) ? raw.prepItems : [],
+    colorPalette: Array.isArray(raw.colorPalette) ? raw.colorPalette : [],
+    budgetCap: typeof raw.budgetCap === "number" ? raw.budgetCap : 0,
+    budgetItems: Array.isArray(raw.budgetItems) ? raw.budgetItems : [],
   };
 }
 
@@ -319,9 +331,17 @@ export async function parseImportedProject(file: File): Promise<Project> {
     cameraProfile: parsed.cameraProfile || "4K 24p · 1/50",
     targetLut: parsed.targetLut || "Neutral Rec.709",
     scenes: parsed.scenes || [],
-    shots: parsed.shots || [],
+    shots: Array.isArray(parsed.shots)
+      ? parsed.shots.map((sh) => ({
+          ...sh,
+          takes: Array.isArray(sh.takes) ? sh.takes : [],
+        }))
+      : [],
     references: parsed.references || [],
     prepItems: parsed.prepItems || [],
+    colorPalette: Array.isArray(parsed.colorPalette) ? parsed.colorPalette : [],
+    budgetCap: typeof parsed.budgetCap === "number" ? parsed.budgetCap : 0,
+    budgetItems: Array.isArray(parsed.budgetItems) ? parsed.budgetItems : [],
     createdAt: now,
     updatedAt: now,
   };

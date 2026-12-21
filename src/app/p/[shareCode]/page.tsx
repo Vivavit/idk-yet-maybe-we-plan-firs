@@ -14,6 +14,7 @@ import {
   Sun,
   Moon,
   Lock,
+  Printer,
 } from "lucide-react";
 import { Project, ShareMode, WorkspaceTab } from "@/lib/types";
 import {
@@ -38,6 +39,7 @@ import { MoodboardView } from "@/components/MoodboardView";
 import { ShootPrepView } from "@/components/ShootPrepView";
 import { OnSetModeView } from "@/components/OnSetModeView";
 import { ShareModal } from "@/components/ShareModal";
+import { ProductionPacketModal } from "@/components/ProductionPacketModal";
 import { FriendAvatar, ProfileModal } from "@/components/ProfileModal";
 import { LiveCursors } from "@/components/LiveCursors";
 import { AppLogo, CuteSlateBuddy } from "@/components/AppIcons";
@@ -92,6 +94,7 @@ export default function ProjectWorkspacePage() {
   const [notFound, setNotFound] = useState(false);
   const [activeTab, setActiveTab] = useState<WorkspaceTab>("script");
   const [showShare, setShowShare] = useState(false);
+  const [showPacket, setShowPacket] = useState(false);
   const [syncPulse, setSyncPulse] = useState(false);
 
   // Friend Profile (Name + Avatar)
@@ -336,7 +339,8 @@ export default function ProjectWorkspacePage() {
   const pct = totalShots > 0 ? Math.round((filmedCount / totalShots) * 100) : 0;
 
   return (
-    <div className="min-h-screen p-3 pb-28 sm:p-5 lg:p-6 lg:pb-6">
+    <>
+    <div className="workspace-screen-only min-h-screen p-3 pb-28 sm:p-5 lg:p-6 lg:pb-6">
       {/* Live Figma-style Friend Cursors */}
       <LiveCursors peers={peers} activeTab={activeTab} />
 
@@ -389,6 +393,15 @@ export default function ProjectWorkspacePage() {
               )}
             </button>
           )}
+          <button
+            type="button"
+            onClick={() => setShowPacket(true)}
+            aria-label="Print PDF Packet"
+            title="Print / PDF Packet"
+            className="flex h-8 w-8 items-center justify-center rounded-full text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]"
+          >
+            <Printer className="h-4 w-4" />
+          </button>
           <button
             type="button"
             onClick={() => setShowShare(true)}
@@ -571,6 +584,15 @@ export default function ProjectWorkspacePage() {
                   )}
                 </button>
               )}
+              <button
+                type="button"
+                onClick={() => setShowPacket(true)}
+                title="Print / Save PDF Production Packet"
+                aria-label="Print PDF Packet"
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--bg-subtle)] text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]"
+              >
+                <Printer className="h-4 w-4" />
+              </button>
               <motion.button
                 whileTap={{ scale: 0.97 }}
                 type="button"
@@ -578,7 +600,7 @@ export default function ProjectWorkspacePage() {
                 className="flex h-10 flex-1 items-center justify-center gap-2 rounded-full bg-[var(--accent-soft)] text-[13px] font-medium text-[var(--accent)] transition-opacity hover:opacity-85"
               >
                 <Share2 className="h-3.5 w-3.5" />
-                Share Shoot
+                Share
               </motion.button>
             </div>
           </div>
@@ -675,6 +697,7 @@ export default function ProjectWorkspacePage() {
             project={project}
             onChangeMode={handleShareModeChange}
             onChangePasscode={handlePasscodeChange}
+            onOpenPacket={() => setShowPacket(true)}
             onClose={() => setShowShare(false)}
           />
         )}
@@ -692,5 +715,16 @@ export default function ProjectWorkspacePage() {
         )}
       </AnimatePresence>
     </div>
+
+    {/* Printable Production Packet Modal + Print Portal */}
+    <AnimatePresence>
+      {showPacket && (
+        <ProductionPacketModal
+          project={project}
+          onClose={() => setShowPacket(false)}
+        />
+      )}
+    </AnimatePresence>
+    </>
   );
 }

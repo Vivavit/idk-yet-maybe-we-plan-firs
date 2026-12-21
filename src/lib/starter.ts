@@ -231,6 +231,43 @@ CUT TO BLACK.`,
         isDone: false,
       },
     ],
+    colorPalette: [
+      { id: generateId("clr"), name: "Window Amber", hex: "#E5B576" },
+      { id: generateId("clr"), name: "Morning Haze", hex: "#CBD8E6" },
+      { id: generateId("clr"), name: "Warm Ceramic", hex: "#F2EAE1" },
+      { id: generateId("clr"), name: "Espresso Wood", hex: "#4A3628" },
+      { id: generateId("clr"), name: "Asphalt Shadow", hex: "#1E242B" },
+    ],
+    budgetCap: 250,
+    budgetItems: [
+      {
+        id: generateId("bdg"),
+        category: "gear",
+        title: "VND Filter & Extra SD Card",
+        estimated: 65,
+        actual: 58,
+        isPaid: true,
+        notes: "V30 128GB backup card",
+      },
+      {
+        id: generateId("bdg"),
+        category: "props",
+        title: "Fresh Coffee Beans & Notebook",
+        estimated: 35,
+        actual: 28,
+        isPaid: true,
+        notes: "Matte ceramic mug already owned",
+      },
+      {
+        id: generateId("bdg"),
+        category: "food",
+        title: "Breakfast & Coffee for Crew",
+        estimated: 60,
+        actual: 0,
+        isPaid: false,
+        notes: "Pastries + hot drinks on set",
+      },
+    ],
   };
 }
 
@@ -264,5 +301,8 @@ export function createBlankProject(title = "Untitled Shoot"): Project {
     shots: [],
     references: [],
     prepItems: [],
+    colorPalette: [],
+    budgetCap: 0,
+    budgetItems: [],
   };
 }

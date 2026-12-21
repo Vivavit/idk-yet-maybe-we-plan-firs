@@ -20,6 +20,33 @@ export type CameraMovement =
 
 export type PrepCategory = "gear" | "schedule" | "crew" | "location";
 
+export type BudgetCategory = "gear" | "location" | "props" | "food" | "other";
+
+export interface TakeLog {
+  id: string;
+  takeNumber: number;
+  isCircleTake: boolean;
+  rollClip: string;
+  notes: string;
+  timestamp: string;
+}
+
+export interface ColorSwatch {
+  id: string;
+  name: string;
+  hex: string;
+}
+
+export interface BudgetItem {
+  id: string;
+  category: BudgetCategory;
+  title: string;
+  estimated: number;
+  actual: number;
+  isPaid: boolean;
+  notes: string;
+}
+
 export interface Scene {
   id: string;
   orderIndex: number;
@@ -43,6 +70,7 @@ export interface Shot {
   durationSec: number;
   storyboardUrl: string | null;
   isFilmed: boolean;
+  takes?: TakeLog[];
 }
 
 export interface ReferenceItem {
@@ -79,6 +107,9 @@ export interface Project {
   shots: Shot[];
   references: ReferenceItem[];
   prepItems: PrepItem[];
+  colorPalette?: ColorSwatch[];
+  budgetCap?: number;
+  budgetItems?: BudgetItem[];
   createdAt: string;
   updatedAt: string;
 }

@@ -13,6 +13,7 @@ import {
   Lock,
   KeyRound,
   Cloud,
+  Printer,
 } from "lucide-react";
 import { Project, ShareMode } from "@/lib/types";
 import { exportProjectJson } from "@/lib/db";
@@ -50,6 +51,7 @@ interface Props {
   project: Project;
   onChangeMode: (mode: ShareMode) => void;
   onChangePasscode: (passcode: string) => void;
+  onOpenPacket?: () => void;
   onClose: () => void;
 }
 
@@ -57,6 +59,7 @@ export function ShareModal({
   project,
   onChangeMode,
   onChangePasscode,
+  onOpenPacket,
   onClose,
 }: Props) {
   const [copied, setCopied] = useState(false);
@@ -187,25 +190,40 @@ export function ShareModal({
           })}
         </div>
 
-        {/* Footer Actions: Test Multi-Tab & Export JSON */}
+        {/* Footer Actions: Test Multi-Tab, Print PDF & Export JSON */}
         <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t hairline-divider pt-4">
           <a
             href={shareUrl}
             target="_blank"
             rel="noreferrer"
-            className="flex items-center gap-1.5 rounded-full bg-[var(--bg-subtle)] px-4 py-2 text-[12px] font-medium text-[var(--text-primary)] hover:bg-[var(--accent-soft)] hover:text-[var(--accent)]"
+            className="flex items-center gap-1.5 rounded-full bg-[var(--bg-subtle)] px-3.5 py-2 text-[12px] font-medium text-[var(--text-primary)] hover:bg-[var(--accent-soft)] hover:text-[var(--accent)]"
           >
             <ExternalLink className="h-3.5 w-3.5" />
-            Test Live Tab
+            Live Tab
           </a>
-          <button
-            type="button"
-            onClick={() => exportProjectJson(project)}
-            className="flex items-center gap-1.5 rounded-full bg-[var(--bg-subtle)] px-4 py-2 text-[12px] font-medium text-[var(--text-primary)] hover:bg-[var(--accent-soft)] hover:text-[var(--accent)]"
-          >
-            <Download className="h-3.5 w-3.5" />
-            Export JSON
-          </button>
+          <div className="flex items-center gap-2">
+            {onOpenPacket && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenPacket();
+                }}
+                className="flex items-center gap-1.5 rounded-full bg-[var(--accent-soft)] px-3.5 py-2 text-[12px] font-medium text-[var(--accent)] hover:opacity-85"
+              >
+                <Printer className="h-3.5 w-3.5" />
+                PDF Packet
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => exportProjectJson(project)}
+              className="flex items-center gap-1.5 rounded-full bg-[var(--bg-subtle)] px-3.5 py-2 text-[12px] font-medium text-[var(--text-primary)] hover:bg-[var(--accent-soft)] hover:text-[var(--accent)]"
+            >
+              <Download className="h-3.5 w-3.5" />
+              JSON
+            </button>
+          </div>
         </div>
       </motion.div>
     </motion.div>

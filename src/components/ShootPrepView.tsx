@@ -10,12 +10,23 @@ import {
   CalendarClock,
   Users,
   MapPin,
+  Wallet,
+  Pencil,
+  X,
 } from "lucide-react";
-import { PrepCategory, PrepItem, Project } from "@/lib/types";
+import {
+  BudgetCategory,
+  BudgetItem,
+  PrepCategory,
+  PrepItem,
+  Project,
+} from "@/lib/types";
 import { generateId } from "@/lib/db";
 
-const CATEGORIES: {
-  id: PrepCategory;
+type PrepSection = PrepCategory | "budget";
+
+const SECTIONS: {
+  id: PrepSection;
   label: string;
   icon: React.ReactNode;
   placeholder: string;
@@ -44,7 +55,29 @@ const CATEGORIES: {
     icon: <MapPin className="h-4 w-4" />,
     placeholder: "Add location or parking note...",
   },
+  {
+    id: "budget",
+    label: "Budget",
+    icon: <Wallet className="h-4 w-4" />,
+    placeholder: "Add rental, props, coffee, transport...",
+  },
 ];
+
+const BUDGET_CATEGORIES: { id: BudgetCategory; label: string }[] = [
+  { id: "gear", label: "Gear / Rental" },
+  { id: "location", label: "Location" },
+  { id: "props", label: "Props / Wardrobe" },
+  { id: "food", label: "Food / Travel" },
+  { id: "other", label: "Other" },
+];
+
+function formatMoney(n: number): string {
+  const safe = Number.isFinite(n) ? n : 0;
+  return `$${safe.toLocaleString(undefined, {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 2,
+  })}`;
+}
 
 interface Props {
   project: Project;
@@ -53,26 +86,63 @@ interface Props {
 }
 
 export function ShootPrepView({ project, readOnly, onChange }: Props) {
-  const [category, setCategory] = useState<PrepCategory>("gear");
+  const [section, setSection] = useState<PrepSection>("gear");
+
+  // Checklist add state
   const [title, setTitle] = useState("");
   const [detail, setDetail] = useState("");
   const [timeSlot, setTimeSlot] = useState("");
 
-  const items = project.prepItems.filter((i) => i.category === category);
+  // Checklist inline edit state
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editTitle, setEditTitle] = useState("");
+  const [editDetail, setEditDetail] = useState("");
+  const [editTimeSlot, setEditTimeSlot] = useState("");
+
+  // Budget add state
+  const [bdgCategory, setBdgCategory] = useState<BudgetCategory>("gear");
+  const [bdgTitle, setBdgTitle] = useState("");
+  const [bdgEst, setBdgEst] = useState("");
+  const [bdgAct, setBdgAct] = useState("");
+  const [bdgNotes, setBdgNotes] = useState("");
+
+  const activeMeta = SECTIONS.find((s) => s.id === section)!;
+
+  // Checklist derivations
+  const items =
+    section !== "budget"
+      ? project.prepItems.filter((i) => i.category === section)
+      : [];
   const doneCount = items.filter((i) => i.isDone).length;
-  const pct = items.length > 0 ? Math.round((doneCount / items.length) * 100) : 0;
+  const pct =
+    items.length > 0 ? Math.round((doneCount / items.length) * 100) : 0;
 
-  const activeMeta = CATEGORIES.find((c) => c.id === category)!;
+  // Budget derivations
+  const budgetItems = project.budgetItems || [];
+  const budgetCap = project.budgetCap || 0;
+  const totalEstimated = budgetItems.reduce(
+    (sum, item) => sum + (Number(item.estimated) || 0),
+    0
+  );
+  const totalActual = budgetItems.reduce(
+    (sum, item) => sum + (Number(item.actual) || 0),
+    0
+  );
+  const remaining = budgetCap > 0 ? budgetCap - totalActual : 0;
+  const isOverBudget = budgetCap > 0 && totalActual > budgetCap;
+  const isNearCap =
+    budgetCap > 0 && !isOverBudget && totalActual >= budgetCap * 0.85;
 
+  // Checklist handlers
   const addItem = (e: React.FormEvent) => {
     e.preventDefault();
-    if (readOnly || !title.trim()) return;
+    if (readOnly || section === "budget" || !title.trim()) return;
     const next: PrepItem = {
       id: generateId("prp"),
-      category,
+      category: section,
       title: title.trim(),
       detail: detail.trim(),
-      timeSlot: category === "schedule" ? timeSlot.trim() : "",
+      timeSlot: section === "schedule" ? timeSlot.trim() : "",
       isDone: false,
     };
     onChange({
@@ -85,7 +155,7 @@ export function ShootPrepView({ project, readOnly, onChange }: Props) {
   };
 
   const toggleItem = (id: string) => {
-    if (readOnly) return;
+    if (readOnly || editingId === id) return;
     onChange({
       ...project,
       prepItems: project.prepItems.map((i) =>
@@ -94,27 +164,99 @@ export function ShootPrepView({ project, readOnly, onChange }: Props) {
     });
   };
 
+  const startEditItem = (item: PrepItem) => {
+    if (readOnly) return;
+    setEditingId(item.id);
+    setEditTitle(item.title);
+    setEditDetail(item.detail);
+    setEditTimeSlot(item.timeSlot || "");
+  };
+
+  const saveEditItem = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingId || readOnly || !editTitle.trim()) return;
+    onChange({
+      ...project,
+      prepItems: project.prepItems.map((i) =>
+        i.id === editingId
+          ? {
+              ...i,
+              title: editTitle.trim(),
+              detail: editDetail.trim(),
+              timeSlot: i.category === "schedule" ? editTimeSlot.trim() : "",
+            }
+          : i
+      ),
+    });
+    setEditingId(null);
+  };
+
   const deleteItem = (id: string) => {
     if (readOnly) return;
     onChange({
       ...project,
       prepItems: project.prepItems.filter((i) => i.id !== id),
     });
+    if (editingId === id) setEditingId(null);
+  };
+
+  // Budget handlers
+  const addBudgetItem = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (readOnly || !bdgTitle.trim()) return;
+    const item: BudgetItem = {
+      id: generateId("bdg"),
+      category: bdgCategory,
+      title: bdgTitle.trim(),
+      estimated: Math.max(0, Number(bdgEst) || 0),
+      actual: Math.max(0, Number(bdgAct) || 0),
+      isPaid: Number(bdgAct) > 0,
+      notes: bdgNotes.trim(),
+    };
+    onChange({
+      ...project,
+      budgetItems: [...budgetItems, item],
+    });
+    setBdgTitle("");
+    setBdgEst("");
+    setBdgAct("");
+    setBdgNotes("");
+  };
+
+  const updateBudgetItem = (id: string, patch: Partial<BudgetItem>) => {
+    if (readOnly) return;
+    onChange({
+      ...project,
+      budgetItems: budgetItems.map((b) =>
+        b.id === id ? { ...b, ...patch } : b
+      ),
+    });
+  };
+
+  const deleteBudgetItem = (id: string) => {
+    if (readOnly) return;
+    onChange({
+      ...project,
+      budgetItems: budgetItems.filter((b) => b.id !== id),
+    });
   };
 
   return (
     <div className="mx-auto max-w-5xl space-y-6">
-      {/* Category Segmented Pills */}
+      {/* Category Segmented Controls */}
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="inline-flex rounded-full bg-[var(--bg-subtle)] p-1">
-          {CATEGORIES.map((cat) => {
-            const active = category === cat.id;
+        <div className="inline-flex flex-wrap rounded-full bg-[var(--bg-subtle)] p-1">
+          {SECTIONS.map((sec) => {
+            const active = section === sec.id;
             return (
               <button
-                key={cat.id}
+                key={sec.id}
                 type="button"
-                onClick={() => setCategory(cat.id)}
-                className={`relative flex items-center gap-1.5 rounded-full px-4 py-2 text-[13px] font-medium transition-colors ${
+                onClick={() => {
+                  setSection(sec.id);
+                  setEditingId(null);
+                }}
+                className={`relative flex items-center gap-1.5 rounded-full px-3.5 py-2 text-[13px] font-medium transition-colors whitespace-nowrap ${
                   active
                     ? "text-[var(--text-primary)]"
                     : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
@@ -124,146 +266,503 @@ export function ShootPrepView({ project, readOnly, onChange }: Props) {
                   <motion.span
                     layoutId="prep-cat-pill"
                     transition={{ type: "spring", stiffness: 380, damping: 32 }}
-                    className="absolute inset-0 rounded-full bg-[var(--bg-surface)] shadow-sm"
+                    className="absolute inset-0 rounded-full bg-[var(--bg-surface-solid)] shadow-sm"
                   />
                 )}
                 <span className="relative z-10 flex items-center gap-1.5">
-                  {cat.icon}
-                  {cat.label}
+                  {sec.icon}
+                  {sec.label}
                 </span>
               </button>
             );
           })}
         </div>
 
-        <span className="text-[13px] text-[var(--text-secondary)]">
-          <strong className="font-semibold text-[var(--text-primary)]">
-            {doneCount}/{items.length}
-          </strong>{" "}
-          ready
-        </span>
+        {section !== "budget" ? (
+          <span className="font-mono text-[13px] tabular-nums text-[var(--text-secondary)]">
+            <strong className="font-semibold text-[var(--text-primary)]">
+              {doneCount}/{items.length}
+            </strong>{" "}
+            ready
+          </span>
+        ) : (
+          <span className="font-mono text-[13px] tabular-nums text-[var(--text-secondary)]">
+            <strong className="font-semibold text-[var(--text-primary)]">
+              {formatMoney(totalActual)}
+            </strong>{" "}
+            spent
+            {budgetCap > 0 && ` / ${formatMoney(budgetCap)} cap`}
+          </span>
+        )}
       </div>
 
-      {/* Dominant Prep Card */}
-      <section className="surface-card rounded-[28px] p-6 sm:p-8">
-        {/* Progress Hairline */}
-        <div className="mb-6">
-          <div className="flex items-center justify-between text-[12px] text-[var(--text-secondary)]">
-            <span className="font-medium uppercase tracking-[0.12em]">
-              {activeMeta.label} Checklist
-            </span>
-            <span>{pct}%</span>
+      {/* CHECKLIST VIEW (Gear, Call Sheet, Crew, Locations) */}
+      {section !== "budget" ? (
+        <section className="surface-card rounded-[28px] p-6 sm:p-8">
+          {/* Progress Hairline */}
+          <div className="mb-6">
+            <div className="flex items-center justify-between text-[12px] text-[var(--text-secondary)]">
+              <span className="font-medium uppercase tracking-[0.12em]">
+                {activeMeta.label} Checklist
+              </span>
+              <span className="font-mono tabular-nums">{pct}%</span>
+            </div>
+            <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-subtle)]">
+              <motion.div
+                className="h-full rounded-full bg-[var(--accent)]"
+                initial={false}
+                animate={{ width: `${pct}%` }}
+                transition={{ type: "spring", stiffness: 300, damping: 30 }}
+              />
+            </div>
           </div>
-          <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-subtle)]">
-            <motion.div
-              className="h-full rounded-full bg-[var(--accent)]"
-              initial={false}
-              animate={{ width: `${pct}%` }}
-              transition={{ type: "spring", stiffness: 300, damping: 30 }}
-            />
-          </div>
-        </div>
 
-        {/* Quick Add Form */}
-        {!readOnly && (
-          <form onSubmit={addItem} className="mb-6 flex flex-col gap-2.5 sm:flex-row">
-            {category === "schedule" && (
+          {/* Quick Add Form */}
+          {!readOnly && (
+            <form
+              onSubmit={addItem}
+              className="mb-6 flex flex-col gap-2.5 sm:flex-row"
+            >
+              {section === "schedule" && (
+                <input
+                  type="text"
+                  value={timeSlot}
+                  onChange={(e) => setTimeSlot(e.target.value)}
+                  placeholder="07:00"
+                  className="w-full rounded-full bg-[var(--bg-subtle)] px-4 py-2.5 font-mono text-[14px] tabular-nums text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-border)] sm:w-24"
+                />
+              )}
               <input
                 type="text"
-                value={timeSlot}
-                onChange={(e) => setTimeSlot(e.target.value)}
-                placeholder="07:00"
-                className="w-full rounded-full bg-[var(--bg-subtle)] px-4 py-2.5 text-[14px] text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-border)] sm:w-24"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                placeholder={activeMeta.placeholder}
+                className="flex-1 rounded-full bg-[var(--bg-subtle)] px-4 py-2.5 text-[14px] text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-border)]"
               />
-            )}
-            <input
-              type="text"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder={activeMeta.placeholder}
-              className="flex-1 rounded-full bg-[var(--bg-subtle)] px-4 py-2.5 text-[14px] text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-border)]"
-            />
-            <input
-              type="text"
-              value={detail}
-              onChange={(e) => setDetail(e.target.value)}
-              placeholder="Note (optional)"
-              className="w-full rounded-full bg-[var(--bg-subtle)] px-4 py-2.5 text-[14px] text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-border)] sm:w-44"
-            />
-            <button
-              type="submit"
-              className="flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-full bg-[var(--anchor-bg)] px-5 text-[13px] font-medium text-[var(--anchor-text)] transition-opacity hover:opacity-90"
-            >
-              <Plus className="h-4 w-4" />
-              Add
-            </button>
-          </form>
-        )}
-
-        {/* List */}
-        {items.length === 0 ? (
-          <div className="rounded-[20px] bg-[var(--bg-subtle)] px-5 py-10 text-center text-[13px] text-[var(--text-secondary)]">
-            Nothing added under {activeMeta.label.toLowerCase()} yet.
-          </div>
-        ) : (
-          <div className="divide-y hairline-divider">
-            {items.map((item) => (
-              <div
-                key={item.id}
-                onClick={() => toggleItem(item.id)}
-                className="group flex cursor-pointer items-center justify-between gap-4 py-4 first:pt-1 last:pb-1"
+              <input
+                type="text"
+                value={detail}
+                onChange={(e) => setDetail(e.target.value)}
+                placeholder="Note (optional)"
+                className="w-full rounded-full bg-[var(--bg-subtle)] px-4 py-2.5 text-[14px] text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-border)] sm:w-48"
+              />
+              <button
+                type="submit"
+                className="flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-full bg-[var(--anchor-bg)] px-5 text-[13px] font-medium text-[var(--anchor-text)] transition-opacity hover:opacity-90"
               >
-                <div className="flex min-w-0 items-center gap-3.5">
-                  <div
-                    className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border transition-colors ${
-                      item.isDone
-                        ? "border-transparent bg-[var(--accent)] text-white"
-                        : "border-[var(--border-hairline)] bg-[var(--bg-subtle)]"
-                    }`}
-                  >
-                    {item.isDone && <Check className="h-3.5 w-3.5" />}
-                  </div>
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      {item.timeSlot && (
-                        <span className="rounded-full bg-[var(--accent-soft)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--accent)]">
-                          {item.timeSlot}
-                        </span>
+                <Plus className="h-4 w-4" />
+                Add
+              </button>
+            </form>
+          )}
+
+          {/* Checklist Rows with Inline Editing */}
+          {items.length === 0 ? (
+            <div className="rounded-[20px] bg-[var(--bg-subtle)] px-5 py-10 text-center text-[13px] text-[var(--text-secondary)]">
+              Nothing added under {activeMeta.label.toLowerCase()} yet.
+            </div>
+          ) : (
+            <div className="divide-y hairline-divider">
+              {items.map((item) => {
+                const isEditing = editingId === item.id;
+                if (isEditing) {
+                  return (
+                    <form
+                      key={item.id}
+                      onSubmit={saveEditItem}
+                      className="flex flex-col gap-2.5 py-3.5 sm:flex-row sm:items-center"
+                    >
+                      {item.category === "schedule" && (
+                        <input
+                          type="text"
+                          value={editTimeSlot}
+                          onChange={(e) => setEditTimeSlot(e.target.value)}
+                          placeholder="07:00"
+                          className="w-full rounded-full bg-[var(--bg-subtle)] px-3.5 py-2 font-mono text-[13px] tabular-nums text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-border)] sm:w-24"
+                        />
                       )}
-                      <p
-                        className={`truncate text-[15px] font-medium ${
-                          item.isDone ? "line-through opacity-50" : ""
+                      <input
+                        type="text"
+                        autoFocus
+                        value={editTitle}
+                        onChange={(e) => setEditTitle(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Escape") setEditingId(null);
+                        }}
+                        className="flex-1 rounded-full bg-[var(--bg-subtle)] px-3.5 py-2 text-[14px] text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-border)]"
+                      />
+                      <input
+                        type="text"
+                        value={editDetail}
+                        onChange={(e) => setEditDetail(e.target.value)}
+                        placeholder="Note"
+                        className="w-full rounded-full bg-[var(--bg-subtle)] px-3.5 py-2 text-[13px] text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-border)] sm:w-48"
+                      />
+                      <div className="flex items-center justify-end gap-1.5">
+                        <button
+                          type="submit"
+                          aria-label="Save edit"
+                          className="flex h-9 items-center gap-1 rounded-full bg-[var(--anchor-bg)] px-3.5 text-[12px] font-medium text-[var(--anchor-text)]"
+                        >
+                          <Check className="h-3.5 w-3.5" />
+                          Save
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setEditingId(null)}
+                          aria-label="Cancel edit"
+                          className="flex h-9 w-9 items-center justify-center rounded-full bg-[var(--bg-subtle)] text-[var(--text-secondary)]"
+                        >
+                          <X className="h-4 w-4" />
+                        </button>
+                      </div>
+                    </form>
+                  );
+                }
+
+                return (
+                  <div
+                    key={item.id}
+                    onClick={() => toggleItem(item.id)}
+                    className="group flex cursor-pointer items-center justify-between gap-4 py-4 first:pt-1 last:pb-1"
+                  >
+                    <div className="flex min-w-0 items-center gap-3.5">
+                      <div
+                        className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border transition-colors ${
+                          item.isDone
+                            ? "border-transparent bg-[var(--accent)] text-white"
+                            : "border-[var(--border-hairline)] bg-[var(--bg-subtle)]"
                         }`}
                       >
-                        {item.title}
-                      </p>
+                        {item.isDone && <Check className="h-3.5 w-3.5" />}
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          {item.timeSlot && (
+                            <span className="font-mono text-[12px] font-semibold tabular-nums text-[var(--accent)]">
+                              {item.timeSlot}
+                            </span>
+                          )}
+                          <p
+                            className={`truncate text-[15px] font-medium ${
+                              item.isDone ? "line-through opacity-50" : ""
+                            }`}
+                          >
+                            {item.title}
+                          </p>
+                        </div>
+                        {item.detail && (
+                          <p className="mt-0.5 truncate text-[13px] text-[var(--text-secondary)]">
+                            {item.detail}
+                          </p>
+                        )}
+                      </div>
                     </div>
-                    {item.detail && (
-                      <p className="mt-0.5 truncate text-[13px] text-[var(--text-secondary)]">
-                        {item.detail}
-                      </p>
+
+                    {!readOnly && (
+                      <div className="flex shrink-0 items-center gap-1 opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            startEditItem(item);
+                          }}
+                          aria-label="Edit item"
+                          className="flex h-8 w-8 items-center justify-center rounded-full text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            deleteItem(item.id);
+                          }}
+                          aria-label="Delete item"
+                          className="flex h-8 w-8 items-center justify-center rounded-full text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-red-500"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
                     )}
                   </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      ) : (
+        /* BUDGET TRACKER VIEW */
+        <div className="space-y-6">
+          {/* Summary Strip */}
+          <section className="surface-card rounded-[28px] p-6 sm:p-7">
+            <div className="grid gap-5 sm:grid-cols-4">
+              <div>
+                <label className="block text-[11px] font-medium uppercase tracking-[0.12em] text-[var(--text-secondary)]">
+                  Target Budget Cap
+                </label>
+                <div className="mt-1.5 flex items-baseline gap-1">
+                  <span className="font-mono text-[18px] text-[var(--text-secondary)]">
+                    $
+                  </span>
+                  <input
+                    type="number"
+                    min={0}
+                    step="10"
+                    disabled={readOnly}
+                    value={budgetCap || ""}
+                    onChange={(e) =>
+                      onChange({
+                        ...project,
+                        budgetCap: Math.max(0, Number(e.target.value) || 0),
+                      })
+                    }
+                    placeholder="0"
+                    className="w-28 bg-transparent font-mono text-[24px] font-semibold tabular-nums text-[var(--text-primary)] focus:outline-none"
+                  />
                 </div>
-
-                {!readOnly && (
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      deleteItem(item.id);
-                    }}
-                    aria-label="Delete item"
-                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[var(--text-secondary)] opacity-0 transition-opacity hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] group-hover:opacity-100"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                )}
               </div>
-            ))}
-          </div>
-        )}
-      </section>
+
+              <div>
+                <p className="text-[11px] font-medium uppercase tracking-[0.12em] text-[var(--text-secondary)]">
+                  Estimated Total
+                </p>
+                <p className="mt-1.5 font-mono text-[24px] font-semibold tabular-nums">
+                  {formatMoney(totalEstimated)}
+                </p>
+              </div>
+
+              <div>
+                <p className="text-[11px] font-medium uppercase tracking-[0.12em] text-[var(--text-secondary)]">
+                  Actual Spent
+                </p>
+                <p className="mt-1.5 font-mono text-[24px] font-semibold tabular-nums">
+                  {formatMoney(totalActual)}
+                </p>
+              </div>
+
+              <div>
+                <p className="text-[11px] font-medium uppercase tracking-[0.12em] text-[var(--text-secondary)]">
+                  {isOverBudget ? "Over Budget" : "Remaining"}
+                </p>
+                <p
+                  className={`mt-1.5 font-mono text-[24px] font-semibold tabular-nums ${
+                    isOverBudget
+                      ? "text-red-600 dark:text-red-400"
+                      : isNearCap
+                      ? "text-amber-600 dark:text-amber-400"
+                      : "text-emerald-600 dark:text-emerald-400"
+                  }`}
+                >
+                  {budgetCap > 0
+                    ? `${isOverBudget ? "-" : ""}${formatMoney(
+                        Math.abs(remaining)
+                      )}`
+                    : "—"}
+                </p>
+              </div>
+            </div>
+
+            {budgetCap > 0 && (
+              <div className="mt-5">
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-subtle)]">
+                  <div
+                    className={`h-full rounded-full transition-all duration-300 ${
+                      isOverBudget
+                        ? "bg-red-500"
+                        : isNearCap
+                        ? "bg-amber-500"
+                        : "bg-[var(--accent)]"
+                    }`}
+                    style={{
+                      width: `${Math.min(
+                        100,
+                        Math.round((totalActual / budgetCap) * 100)
+                      )}%`,
+                    }}
+                  />
+                </div>
+              </div>
+            )}
+          </section>
+
+          {/* Budget Line Items Card */}
+          <section className="surface-card rounded-[28px] p-6 sm:p-8">
+            {!readOnly && (
+              <form
+                onSubmit={addBudgetItem}
+                className="mb-6 grid gap-2.5 lg:grid-cols-[150px_1.5fr_110px_110px_1fr_auto]"
+              >
+                <select
+                  value={bdgCategory}
+                  onChange={(e) =>
+                    setBdgCategory(e.target.value as BudgetCategory)
+                  }
+                  className="rounded-full bg-[var(--bg-subtle)] px-3.5 py-2.5 text-[13px] font-medium text-[var(--text-primary)] focus:outline-none"
+                >
+                  {BUDGET_CATEGORIES.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.label}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="text"
+                  required
+                  value={bdgTitle}
+                  onChange={(e) => setBdgTitle(e.target.value)}
+                  placeholder="Expense item (e.g., SD cards, coffee, parking)..."
+                  className="rounded-full bg-[var(--bg-subtle)] px-4 py-2.5 text-[14px] text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-border)]"
+                />
+                <input
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  value={bdgEst}
+                  onChange={(e) => setBdgEst(e.target.value)}
+                  placeholder="Est $"
+                  className="rounded-full bg-[var(--bg-subtle)] px-3.5 py-2.5 font-mono text-[13px] tabular-nums text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-border)]"
+                />
+                <input
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  value={bdgAct}
+                  onChange={(e) => setBdgAct(e.target.value)}
+                  placeholder="Actual $"
+                  className="rounded-full bg-[var(--bg-subtle)] px-3.5 py-2.5 font-mono text-[13px] tabular-nums text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-border)]"
+                />
+                <input
+                  type="text"
+                  value={bdgNotes}
+                  onChange={(e) => setBdgNotes(e.target.value)}
+                  placeholder="Note"
+                  className="rounded-full bg-[var(--bg-subtle)] px-4 py-2.5 text-[13px] text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  className="flex h-10 items-center justify-center gap-1.5 rounded-full bg-[var(--anchor-bg)] px-5 text-[13px] font-medium text-[var(--anchor-text)] hover:opacity-90"
+                >
+                  <Plus className="h-4 w-4" />
+                  Add
+                </button>
+              </form>
+            )}
+
+            {budgetItems.length === 0 ? (
+              <div className="rounded-[20px] bg-[var(--bg-subtle)] px-5 py-10 text-center text-[13px] text-[var(--text-secondary)]">
+                No budget line items yet. Track rentals, props, meals, and travel above.
+              </div>
+            ) : (
+              <div className="divide-y hairline-divider">
+                {budgetItems.map((b) => {
+                  const catLabel =
+                    BUDGET_CATEGORIES.find((c) => c.id === b.category)?.label ||
+                    b.category;
+                  return (
+                    <div
+                      key={b.id}
+                      className="flex flex-col gap-3 py-4 first:pt-1 last:pb-1 sm:flex-row sm:items-center sm:justify-between"
+                    >
+                      <div className="flex min-w-0 flex-1 items-center gap-3">
+                        <button
+                          type="button"
+                          disabled={readOnly}
+                          onClick={() =>
+                            updateBudgetItem(b.id, { isPaid: !b.isPaid })
+                          }
+                          title={b.isPaid ? "Mark unpaid" : "Mark paid"}
+                          className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border transition-colors ${
+                            b.isPaid
+                              ? "border-transparent bg-emerald-600 text-white"
+                              : "border-[var(--border-hairline)] bg-[var(--bg-subtle)]"
+                          }`}
+                        >
+                          {b.isPaid && <Check className="h-3.5 w-3.5" />}
+                        </button>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-baseline gap-2">
+                            <input
+                              type="text"
+                              disabled={readOnly}
+                              value={b.title}
+                              onChange={(e) =>
+                                updateBudgetItem(b.id, {
+                                  title: e.target.value,
+                                })
+                              }
+                              className="min-w-[140px] flex-1 bg-transparent text-[15px] font-medium text-[var(--text-primary)] focus:outline-none"
+                            />
+                            <span className="text-[12px] text-[var(--text-secondary)]">
+                              {catLabel} · {b.isPaid ? "Paid" : "Planned"}
+                            </span>
+                          </div>
+                          {b.notes && (
+                            <p className="mt-0.5 text-[12px] text-[var(--text-secondary)]">
+                              {b.notes}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-end gap-3">
+                        <label className="flex items-center gap-1 rounded-full bg-[var(--bg-subtle)] px-3 py-1.5 font-mono text-[12px] tabular-nums text-[var(--text-secondary)]">
+                          <span>Est $</span>
+                          <input
+                            type="number"
+                            min={0}
+                            step="0.01"
+                            disabled={readOnly}
+                            value={b.estimated}
+                            onChange={(e) =>
+                              updateBudgetItem(b.id, {
+                                estimated: Math.max(
+                                  0,
+                                  Number(e.target.value) || 0
+                                ),
+                              })
+                            }
+                            className="w-16 bg-transparent text-right text-[var(--text-primary)] focus:outline-none"
+                          />
+                        </label>
+                        <label className="flex items-center gap-1 rounded-full bg-[var(--bg-subtle)] px-3 py-1.5 font-mono text-[12px] tabular-nums text-[var(--text-secondary)]">
+                          <span>Act $</span>
+                          <input
+                            type="number"
+                            min={0}
+                            step="0.01"
+                            disabled={readOnly}
+                            value={b.actual}
+                            onChange={(e) =>
+                              updateBudgetItem(b.id, {
+                                actual: Math.max(
+                                  0,
+                                  Number(e.target.value) || 0
+                                ),
+                              })
+                            }
+                            className="w-16 bg-transparent text-right font-semibold text-[var(--text-primary)] focus:outline-none"
+                          />
+                        </label>
+                        {!readOnly && (
+                          <button
+                            type="button"
+                            onClick={() => deleteBudgetItem(b.id)}
+                            aria-label="Delete expense"
+                            className="flex h-8 w-8 items-center justify-center rounded-full text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-red-500"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        </div>
+      )}
     </div>
   );
 }

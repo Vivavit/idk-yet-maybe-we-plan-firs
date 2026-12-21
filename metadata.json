@@ -1,0 +1,8 @@
+{
+  "name": "IDK Yet Maybe We Plan First",
+  "description": "Offline-first filmmaking pre-production studio for scripts, shot lists, storyboards, moodboards, budgets, printable packets, and on-set execution.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
