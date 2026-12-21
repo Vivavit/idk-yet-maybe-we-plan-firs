@@ -19,9 +19,11 @@ import {
 import { Project, ShareMode, WorkspaceTab } from "@/lib/types";
 import {
   getProjectByShareCode,
-  saveProject,
+  saveProjectWithStatus,
   subscribeProjectChanges,
+  flushPendingCloudSyncs,
 } from "@/lib/db";
+import { isSupabaseConfigured } from "@/lib/supabase";
 import {
   FriendProfile,
   loadFriendProfile,
@@ -95,7 +97,10 @@ export default function ProjectWorkspacePage() {
   const [activeTab, setActiveTab] = useState<WorkspaceTab>("script");
   const [showShare, setShowShare] = useState(false);
   const [showPacket, setShowPacket] = useState(false);
-  const [syncPulse, setSyncPulse] = useState(false);
+  const [syncStatus, setSyncStatus] = useState<
+    "idle" | "saving" | "synced" | "error"
+  >("idle");
+  const [syncError, setSyncError] = useState<string | null>(null);
 
   // Friend Profile (Name + Avatar)
   const [profile, setProfile] = useState<FriendProfile | null>(null);
@@ -144,18 +149,23 @@ export default function ProjectWorkspacePage() {
     loadProject();
   }, [loadProject]);
 
-  // Live project sync (BroadcastChannel + Supabase Realtime)
+  // Live project sync (BroadcastChannel + Supabase Realtime Broadcast + postgres_changes)
   useEffect(() => {
     if (!shareCode) return;
     const unsub = subscribeProjectChanges((msg) => {
       if (msg.shareCode && msg.shareCode.toUpperCase() === shareCode) {
         if (msg.project) {
-          setProject(msg.project);
+          setProject((prev) => {
+            if (!prev) return msg.project!;
+            const prevMs = new Date(prev.updatedAt).getTime() || 0;
+            const nextMs = new Date(msg.project!.updatedAt).getTime() || 0;
+            return nextMs >= prevMs ? msg.project! : prev;
+          });
         } else {
           loadProject();
         }
-        setSyncPulse(true);
-        setTimeout(() => setSyncPulse(false), 1200);
+        setSyncStatus("synced");
+        setSyncError(null);
       }
     }, shareCode);
     return unsub;
@@ -201,20 +211,89 @@ export default function ProjectWorkspacePage() {
   }, [activeTab, setForceDark]);
 
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingProjectRef = useRef<Project | null>(null);
 
-  const handleProjectChange = useCallback((updated: Project) => {
-    setProject(updated);
-    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-    saveTimerRef.current = setTimeout(() => {
-      saveProject(updated).catch(() => {});
-    }, 500);
+  const commitSave = useCallback(async (projToSave: Project) => {
+    pendingProjectRef.current = null;
+    setSyncStatus("saving");
+    try {
+      const result = await saveProjectWithStatus(projToSave);
+      if (isSupabaseConfigured) {
+        if (result.cloudSynced) {
+          setSyncStatus("synced");
+          setSyncError(null);
+        } else {
+          setSyncStatus("error");
+          setSyncError(
+            result.cloudError || "Saved locally. Cloud sync will retry when online."
+          );
+        }
+      } else {
+        setSyncStatus("synced");
+        setSyncError(null);
+      }
+    } catch {
+      setSyncStatus("error");
+      setSyncError("Could not save changes.");
+    }
   }, []);
 
-  useEffect(() => {
-    return () => {
+  const handleProjectChange = useCallback(
+    (updated: Project) => {
+      setProject(updated);
+      pendingProjectRef.current = updated;
+      setSyncStatus("saving");
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = setTimeout(() => {
+        if (pendingProjectRef.current) {
+          commitSave(pendingProjectRef.current);
+        }
+      }, 400);
+    },
+    [commitSave]
+  );
+
+  // Flush pending saves when switching tabs, closing page, or unmounting
+  // and pull latest cloud changes when returning online or refocusing tab.
+  useEffect(() => {
+    const flushNow = () => {
+      if (saveTimerRef.current) {
+        clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+      }
+      if (pendingProjectRef.current) {
+        commitSave(pendingProjectRef.current);
+      }
     };
-  }, []);
+
+    const handleVisibility = () => {
+      if (document.visibilityState === "hidden") {
+        flushNow();
+      } else if (document.visibilityState === "visible") {
+        flushPendingCloudSyncs()
+          .then(() => loadProject())
+          .catch(() => {});
+      }
+    };
+
+    const handleOnline = () => {
+      flushNow();
+      flushPendingCloudSyncs()
+        .then(() => loadProject())
+        .catch(() => {});
+    };
+
+    document.addEventListener("visibilitychange", handleVisibility);
+    window.addEventListener("online", handleOnline);
+    window.addEventListener("pagehide", flushNow);
+
+    return () => {
+      document.removeEventListener("visibilitychange", handleVisibility);
+      window.removeEventListener("online", handleOnline);
+      window.removeEventListener("pagehide", flushNow);
+      flushNow();
+    };
+  }, [commitSave, loadProject]);
 
   const handleShareModeChange = (mode: ShareMode) => {
     if (!project) return;
@@ -455,10 +534,26 @@ export default function ProjectWorkspacePage() {
                 <span className="text-[10px] font-medium uppercase tracking-[0.12em] text-[var(--text-secondary)]">
                   Current Shoot
                 </span>
-                {syncPulse && (
-                  <span className="text-[10px] font-medium text-[var(--accent)]">
-                    Synced
+                {syncStatus === "saving" && (
+                  <span className="text-[10px] font-medium text-[var(--text-secondary)]">
+                    Saving...
                   </span>
+                )}
+                {syncStatus === "synced" && (
+                  <span className="text-[10px] font-medium text-[var(--accent)]">
+                    {isSupabaseConfigured ? "Cloud Synced" : "Saved"}
+                  </span>
+                )}
+                {syncStatus === "error" && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (project) commitSave(project);
+                    }}
+                    className="text-[10px] font-semibold text-amber-500 underline"
+                  >
+                    Retry Sync
+                  </button>
                 )}
               </div>
               <input
@@ -608,6 +703,20 @@ export default function ProjectWorkspacePage() {
 
         {/* MAIN EXPANSIVE CANVAS */}
         <main className="min-w-0">
+          {syncError && (
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-[18px] border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-[12px] text-amber-700 dark:text-amber-300">
+              <span>{syncError}</span>
+              <button
+                type="button"
+                onClick={() => {
+                  if (project) commitSave(project);
+                }}
+                className="rounded-full bg-amber-500/20 px-3 py-1 text-[11px] font-semibold hover:bg-amber-500/30"
+              >
+                Retry Cloud Sync
+              </button>
+            </div>
+          )}
           {readOnly && (
             <div className="mb-5 rounded-full bg-[var(--bg-subtle)] px-4 py-2 text-center text-[12px] text-[var(--text-secondary)]">
               View-only mode is active. Switch access level in Share to resume editing.

@@ -21,10 +21,20 @@ import {
   X,
   Loader2,
   AlertCircle,
+  Palette,
+  ClipboardCheck,
+  Wallet,
+  Clapperboard,
 } from "lucide-react";
 import {
+  BudgetCategory,
+  BudgetItem,
   CameraMovement,
+  ColorSwatch,
+  PrepCategory,
+  PrepItem,
   Project,
+  ReferenceItem,
   Scene,
   Shot,
   ShotSize,
@@ -58,10 +68,46 @@ interface ProposedShot {
   selected: boolean;
 }
 
+interface ProposedMoodIdea {
+  sceneIndex: number;
+  caption: string;
+  vibeTag: string;
+}
+
+interface ProposedPrepItem {
+  category: PrepCategory;
+  title: string;
+  detail: string;
+  timeSlot: string;
+}
+
+interface ProposedBudgetItem {
+  category: BudgetCategory;
+  title: string;
+  estimated: number;
+  notes: string;
+}
+
 interface BreakdownPreview {
-  source: "ai" | "offline";
+  source: "offline";
   scenes: ProposedScene[];
   shots: ProposedShot[];
+}
+
+interface AutoPlanPreview {
+  logline: string;
+  targetLut: string;
+  scenes: ProposedScene[];
+  shots: ProposedShot[];
+  colorPalette: { name: string; hex: string }[];
+  moodIdeas: ProposedMoodIdea[];
+  prepItems: ProposedPrepItem[];
+  budgetCap: number;
+  budgetItems: ProposedBudgetItem[];
+  includeScenesShots: boolean;
+  includeMoodboard: boolean;
+  includePrep: boolean;
+  includeBudget: boolean;
 }
 
 interface Props {
@@ -78,10 +124,12 @@ export function ScriptView({ project, readOnly, onChange }: Props) {
   const [draggedSceneId, setDraggedSceneId] = useState<string | null>(null);
   const [dragOverSceneId, setDragOverSceneId] = useState<string | null>(null);
 
-  // AI Breakdown & Local Split Preview state
+  // AI Auto-Plan & Local Split Preview state
   const [aiLoading, setAiLoading] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
+  const [aiSuccess, setAiSuccess] = useState<string | null>(null);
   const [preview, setPreview] = useState<BreakdownPreview | null>(null);
+  const [autoPlan, setAutoPlan] = useState<AutoPlanPreview | null>(null);
 
   // Local fast-typing buffer for Full Script so typing is 0ms lag
   const [draftFullScript, setDraftFullScript] = useState<string>(
@@ -238,17 +286,20 @@ export function ScriptView({ project, readOnly, onChange }: Props) {
     });
   };
 
-  const handleAiBreakdown = async () => {
+  const handleAutoPlanShoot = async () => {
     if (readOnly) return;
     const scriptText = draftFullScript.trim();
     if (!scriptText) {
-      setAiError("Write or paste a script in Full Script before running AI Breakdown.");
+      setAiError(
+        "Write or paste your full script before running Auto-Plan Shoot."
+      );
       return;
     }
     setAiLoading(true);
     setAiError(null);
+    setAiSuccess(null);
     try {
-      const res = await fetch("/api/ai/breakdown", {
+      const res = await fetch("/api/ai/auto-plan", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -259,29 +310,246 @@ export function ScriptView({ project, readOnly, onChange }: Props) {
       });
       const data = (await res.json()) as {
         error?: string;
+        logline?: string;
+        targetLut?: string;
         scenes?: Omit<ProposedScene, "selected">[];
         shots?: Omit<ProposedShot, "selected">[];
+        colorPalette?: { name: string; hex: string }[];
+        moodIdeas?: ProposedMoodIdea[];
+        prepItems?: ProposedPrepItem[];
+        budgetCap?: number;
+        budgetItems?: ProposedBudgetItem[];
       };
       if (!res.ok) {
-        throw new Error(data.error || "AI breakdown failed.");
+        throw new Error(data.error || "Auto-Plan Shoot failed.");
       }
       if (!data.scenes || data.scenes.length === 0) {
         throw new Error("AI did not find any scenes in this script.");
       }
-      setPreview({
-        source: "ai",
+      setAutoPlan({
+        logline: data.logline || "",
+        targetLut: data.targetLut || "",
         scenes: data.scenes.map((sc) => ({ ...sc, selected: true })),
         shots: (data.shots || []).map((sh) => ({ ...sh, selected: true })),
+        colorPalette: data.colorPalette || [],
+        moodIdeas: data.moodIdeas || [],
+        prepItems: data.prepItems || [],
+        budgetCap: typeof data.budgetCap === "number" ? data.budgetCap : 0,
+        budgetItems: data.budgetItems || [],
+        includeScenesShots: true,
+        includeMoodboard: true,
+        includePrep: true,
+        includeBudget: true,
       });
     } catch (err) {
       setAiError(
         err instanceof Error
           ? err.message
-          : "Could not reach AI breakdown service. You can still use Split Headings offline."
+          : "Could not reach Auto-Plan service. You can still use Split Headings offline."
       );
     } finally {
       setAiLoading(false);
     }
+  };
+
+  const applyAutoPlan = (mode: "append" | "replace") => {
+    if (!autoPlan || readOnly) return;
+
+    const now = new Date().toISOString();
+    let nextLogline = project.logline;
+    let nextTargetLut = project.targetLut;
+    let nextScenes = [...project.scenes];
+    let nextShots = [...project.shots];
+    let nextPalette: ColorSwatch[] = [...(project.colorPalette || [])];
+    let nextReferences: ReferenceItem[] = [...project.references];
+    let nextPrepItems: PrepItem[] = [...project.prepItems];
+    let nextBudgetItems: BudgetItem[] = [...(project.budgetItems || [])];
+    let nextBudgetCap = project.budgetCap ?? 0;
+
+    const sceneIdByOriginalIdx = new Map<number, { id: string; num: number }>();
+    let firstCreatedSceneId: string | null = null;
+    const summaryParts: string[] = [];
+
+    if (autoPlan.includeScenesShots) {
+      if (autoPlan.logline && (mode === "replace" || !nextLogline.trim())) {
+        nextLogline = autoPlan.logline;
+      }
+
+      const selectedSceneEntries = autoPlan.scenes
+        .map((sc, originalIdx) => ({ sc, originalIdx }))
+        .filter((entry) => entry.sc.selected);
+
+      if (selectedSceneEntries.length > 0) {
+        const baseScenes = mode === "replace" ? [] : [...project.scenes];
+        const baseShots = mode === "replace" ? [] : [...project.shots];
+
+        const createdScenes: Scene[] = selectedSceneEntries.map(
+          ({ sc, originalIdx }, idx) => {
+            const id = generateId("scn");
+            const sceneNum = baseScenes.length + idx + 1;
+            sceneIdByOriginalIdx.set(originalIdx, { id, num: sceneNum });
+            return {
+              id,
+              orderIndex: baseScenes.length + idx,
+              title: sc.title,
+              location: sc.location,
+              timeOfDay: sc.timeOfDay,
+              scriptText: sc.scriptText,
+              notes: sc.notes,
+            };
+          }
+        );
+
+        const shotCountByScene = new Map<string, number>();
+        const createdShots: Shot[] = [];
+
+        autoPlan.shots.forEach((sh) => {
+          if (!sh.selected) return;
+          const mapped = sceneIdByOriginalIdx.get(sh.sceneIndex);
+          if (!mapped) return;
+          const count = shotCountByScene.get(mapped.id) || 0;
+          shotCountByScene.set(mapped.id, count + 1);
+          const letter = String.fromCharCode(65 + (count % 26));
+          createdShots.push({
+            id: generateId("sht"),
+            sceneId: mapped.id,
+            orderIndex: baseShots.length + createdShots.length,
+            shotNumber: `${mapped.num}${letter}`,
+            description: sh.description,
+            shotSize: sh.shotSize,
+            movement: sh.movement,
+            lens: sh.lens,
+            cameraSettings: sh.cameraSettings || project.cameraProfile,
+            durationSec: sh.durationSec || 4,
+            storyboardUrl: null,
+            isFilmed: false,
+            takes: [],
+          });
+        });
+
+        nextScenes = [...baseScenes, ...createdScenes];
+        nextShots = [...baseShots, ...createdShots];
+        firstCreatedSceneId = createdScenes[0]?.id || null;
+        summaryParts.push(
+          `${createdScenes.length} scenes & ${createdShots.length} shots`
+        );
+      }
+    }
+
+    if (autoPlan.includeMoodboard) {
+      if (autoPlan.targetLut && (mode === "replace" || !nextTargetLut.trim())) {
+        nextTargetLut = autoPlan.targetLut;
+      }
+
+      if (autoPlan.colorPalette.length > 0) {
+        const createdSwatches: ColorSwatch[] = autoPlan.colorPalette.map(
+          (sw) => ({
+            id: generateId("clr"),
+            name: sw.name,
+            hex: sw.hex,
+          })
+        );
+        if (mode === "replace" || nextPalette.length === 0) {
+          nextPalette = createdSwatches;
+        } else {
+          const existingHexes = new Set(
+            nextPalette.map((s) => s.hex.toUpperCase())
+          );
+          const uniqueNew = createdSwatches.filter(
+            (s) => !existingHexes.has(s.hex.toUpperCase())
+          );
+          nextPalette = [...nextPalette, ...uniqueNew];
+        }
+      }
+
+      if (autoPlan.moodIdeas.length > 0) {
+        const createdRefs: ReferenceItem[] = autoPlan.moodIdeas.map((m) => ({
+          id: generateId("ref"),
+          sceneId:
+            m.sceneIndex >= 0
+              ? sceneIdByOriginalIdx.get(m.sceneIndex)?.id || null
+              : null,
+          imageUrl: "",
+          sourceUrl: "",
+          caption: m.caption,
+          vibeTag: m.vibeTag || "Look",
+          createdAt: now,
+        }));
+        nextReferences =
+          mode === "replace"
+            ? createdRefs
+            : [...createdRefs, ...project.references];
+      }
+
+      summaryParts.push(
+        `${autoPlan.colorPalette.length} swatches & ${autoPlan.moodIdeas.length} look notes`
+      );
+    }
+
+    if (autoPlan.includePrep && autoPlan.prepItems.length > 0) {
+      const createdPrep: PrepItem[] = autoPlan.prepItems.map((item) => ({
+        id: generateId("prp"),
+        category: item.category,
+        title: item.title,
+        detail: item.detail,
+        timeSlot: item.timeSlot,
+        isDone: false,
+      }));
+      nextPrepItems =
+        mode === "replace" ? createdPrep : [...project.prepItems, ...createdPrep];
+      summaryParts.push(`${createdPrep.length} prep items`);
+    }
+
+    if (autoPlan.includeBudget && autoPlan.budgetItems.length > 0) {
+      const createdBudget: BudgetItem[] = autoPlan.budgetItems.map((item) => ({
+        id: generateId("bdg"),
+        category: item.category,
+        title: item.title,
+        estimated: item.estimated,
+        actual: 0,
+        isPaid: false,
+        notes: item.notes,
+      }));
+      nextBudgetItems =
+        mode === "replace"
+          ? createdBudget
+          : [...(project.budgetItems || []), ...createdBudget];
+      const totalEstimated = nextBudgetItems.reduce(
+        (sum, b) => sum + b.estimated,
+        0
+      );
+      if (mode === "replace" || !nextBudgetCap) {
+        nextBudgetCap = Math.max(autoPlan.budgetCap, totalEstimated);
+      } else {
+        nextBudgetCap = Math.max(nextBudgetCap, totalEstimated);
+      }
+      summaryParts.push(`${createdBudget.length} budget lines`);
+    }
+
+    if (summaryParts.length === 0) {
+      setAutoPlan(null);
+      return;
+    }
+
+    onChange({
+      ...project,
+      logline: nextLogline,
+      targetLut: nextTargetLut,
+      fullScript: draftFullScript,
+      scenes: nextScenes,
+      shots: nextShots,
+      colorPalette: nextPalette,
+      references: nextReferences,
+      prepItems: nextPrepItems,
+      budgetCap: nextBudgetCap,
+      budgetItems: nextBudgetItems,
+    });
+
+    if (firstCreatedSceneId) {
+      setSelectedSceneId(firstCreatedSceneId);
+    }
+    setAutoPlan(null);
+    setAiSuccess(`Auto-Plan applied (${summaryParts.join(", ")}).`);
   };
 
   const applyBreakdown = (mode: "append" | "replace") => {
@@ -475,6 +743,24 @@ export function ScriptView({ project, readOnly, onChange }: Props) {
         </div>
       )}
 
+      {/* Inline AI Auto-Plan Success Notice */}
+      {aiSuccess && (
+        <div className="surface-card flex items-center justify-between gap-3 rounded-[20px] border-emerald-500/30 px-4 py-3 text-[13px] text-emerald-700 dark:text-emerald-300">
+          <div className="flex items-center gap-2.5">
+            <Check className="h-4 w-4 shrink-0" />
+            <span>{aiSuccess}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setAiSuccess(null)}
+            aria-label="Dismiss notice"
+            className="rounded-full p-1 hover:bg-[var(--bg-subtle)]"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
       {/* Main Content Area: Full Script + Scene Breakdown */}
       <div
         className={`grid gap-6 ${
@@ -504,8 +790,8 @@ export function ScriptView({ project, readOnly, onChange }: Props) {
                   <button
                     type="button"
                     disabled={aiLoading}
-                    onClick={handleAiBreakdown}
-                    title="Use AI to break Full Script into Scenes and suggested Shots"
+                    onClick={handleAutoPlanShoot}
+                    title="Auto-fill logline, scenes, shot list, color palette, mood notes, shoot prep, and starter budget from your script"
                     className="flex items-center gap-1.5 rounded-full bg-[var(--anchor-bg)] px-3.5 py-1.5 text-[12px] font-medium text-[var(--anchor-text)] transition-opacity hover:opacity-90 disabled:opacity-50 whitespace-nowrap"
                   >
                     {aiLoading ? (
@@ -513,7 +799,7 @@ export function ScriptView({ project, readOnly, onChange }: Props) {
                     ) : (
                       <Sparkles className="h-3.5 w-3.5" />
                     )}
-                    {aiLoading ? "Analyzing..." : "AI Breakdown"}
+                    {aiLoading ? "Planning Shoot..." : "Auto-Plan Shoot"}
                   </button>
                   <button
                     type="button"
@@ -546,7 +832,7 @@ export function ScriptView({ project, readOnly, onChange }: Props) {
               }}
               onBlur={handleFullScriptBlur}
               onChange={(e) => handleFullScriptInput(e.target.value)}
-              placeholder="Write your full story, treatment, voiceover, or screenplay here first — then click AI Breakdown or Split Headings..."
+              placeholder="Write or paste your full script here — then click Auto-Plan Shoot to fill scenes, shots, moodboard palette, shoot prep, and starter budget..."
               className="w-full flex-1 resize-y rounded-[20px] bg-[var(--bg-subtle)] p-5 font-mono text-[14px] leading-[1.75] text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-border)]"
             />
           </section>
@@ -814,7 +1100,7 @@ export function ScriptView({ project, readOnly, onChange }: Props) {
         )}
       </div>
 
-      {/* Review & Apply Breakdown Modal */}
+      {/* Review & Apply Offline Heading Split Modal */}
       <AnimatePresence>
         {preview && (
           <motion.div
@@ -835,14 +1121,11 @@ export function ScriptView({ project, readOnly, onChange }: Props) {
               <div className="flex items-center justify-between border-b hairline-divider px-6 py-4">
                 <div>
                   <p className="text-[11px] font-medium uppercase tracking-[0.12em] text-[var(--accent)]">
-                    {preview.source === "ai"
-                      ? "AI Script Breakdown"
-                      : "Offline Heading Split"}
+                    Offline Heading Split
                   </p>
                   <h3 className="text-[18px] font-semibold tracking-[-0.02em]">
-                    Review {preview.scenes.filter((s) => s.selected).length} scenes
-                    {preview.shots.length > 0 &&
-                      ` & ${preview.shots.filter((s) => s.selected).length} shots`}
+                    Review {preview.scenes.filter((s) => s.selected).length}{" "}
+                    scenes
                   </h3>
                 </div>
                 <button
@@ -855,118 +1138,56 @@ export function ScriptView({ project, readOnly, onChange }: Props) {
               </div>
 
               <div className="flex-1 space-y-4 overflow-y-auto p-6">
-                {preview.scenes.map((sc, scIdx) => {
-                  const sceneShots = preview.shots
-                    .map((sh, shIdx) => ({ sh, shIdx }))
-                    .filter((item) => item.sh.sceneIndex === scIdx);
-                  return (
-                    <div
-                      key={scIdx}
-                      className={`rounded-[20px] border hairline-divider p-4 transition-opacity ${
-                        sc.selected ? "bg-[var(--bg-subtle)]" : "opacity-50"
-                      }`}
-                    >
-                      <div className="flex items-start gap-3">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setPreview((prev) =>
-                              prev
-                                ? {
-                                    ...prev,
-                                    scenes: prev.scenes.map((item, i) =>
-                                      i === scIdx
-                                        ? { ...item, selected: !item.selected }
-                                        : item
-                                    ),
-                                  }
-                                : null
-                            )
-                          }
-                          className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md border ${
-                            sc.selected
-                              ? "border-transparent bg-[var(--accent)] text-white"
-                              : "border-[var(--border-hairline)] bg-[var(--bg-surface)]"
-                          }`}
-                        >
-                          {sc.selected && <Check className="h-3.5 w-3.5" />}
-                        </button>
-                        <div className="min-w-0 flex-1">
-                          <div className="flex flex-wrap items-baseline gap-2">
-                            <span className="text-[15px] font-semibold">
-                              {sc.title}
-                            </span>
-                            <span className="text-[12px] text-[var(--text-secondary)]">
-                              {sc.location || "No location"} · {sc.timeOfDay}
-                            </span>
-                          </div>
-                          {sc.scriptText && (
-                            <p className="mt-1 line-clamp-2 text-[13px] text-[var(--text-secondary)]">
-                              {sc.scriptText}
-                            </p>
-                          )}
-                          {sc.notes && (
-                            <p className="mt-1 text-[12px] text-[var(--accent)]">
-                              Note: {sc.notes}
-                            </p>
-                          )}
-
-                          {sceneShots.length > 0 && (
-                            <div className="mt-3 space-y-1.5 border-t hairline-divider pt-3">
-                              {sceneShots.map(({ sh, shIdx }) => (
-                                <button
-                                  key={shIdx}
-                                  type="button"
-                                  onClick={() =>
-                                    setPreview((prev) =>
-                                      prev
-                                        ? {
-                                            ...prev,
-                                            shots: prev.shots.map((item, i) =>
-                                              i === shIdx
-                                                ? {
-                                                    ...item,
-                                                    selected: !item.selected,
-                                                  }
-                                                : item
-                                            ),
-                                          }
-                                        : null
-                                    )
-                                  }
-                                  className={`flex w-full items-start gap-2.5 rounded-[12px] px-2.5 py-2 text-left text-[13px] transition-colors hover:bg-[var(--bg-surface)] ${
-                                    sh.selected ? "" : "opacity-45 line-through"
-                                  }`}
-                                >
-                                  <span
-                                    className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
-                                      sh.selected
-                                        ? "border-transparent bg-[var(--accent)] text-white"
-                                        : "border-[var(--border-hairline)]"
-                                    }`}
-                                  >
-                                    {sh.selected && (
-                                      <Check className="h-2.5 w-2.5" />
-                                    )}
-                                  </span>
-                                  <div className="min-w-0 flex-1">
-                                    <p className="font-medium text-[var(--text-primary)]">
-                                      {sh.description}
-                                    </p>
-                                    <p className="font-mono text-[11px] tabular-nums text-[var(--text-secondary)]">
-                                      {sh.shotSize} · {sh.movement} · {sh.lens} ·{" "}
-                                      {sh.durationSec}s
-                                    </p>
-                                  </div>
-                                </button>
-                              ))}
-                            </div>
-                          )}
+                {preview.scenes.map((sc, scIdx) => (
+                  <div
+                    key={scIdx}
+                    className={`rounded-[20px] border hairline-divider p-4 transition-opacity ${
+                      sc.selected ? "bg-[var(--bg-subtle)]" : "opacity-50"
+                    }`}
+                  >
+                    <div className="flex items-start gap-3">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPreview((prev) =>
+                            prev
+                              ? {
+                                  ...prev,
+                                  scenes: prev.scenes.map((item, i) =>
+                                    i === scIdx
+                                      ? { ...item, selected: !item.selected }
+                                      : item
+                                  ),
+                                }
+                              : null
+                          )
+                        }
+                        className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md border ${
+                          sc.selected
+                            ? "border-transparent bg-[var(--accent)] text-white"
+                            : "border-[var(--border-hairline)] bg-[var(--bg-surface)]"
+                        }`}
+                      >
+                        {sc.selected && <Check className="h-3.5 w-3.5" />}
+                      </button>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-baseline gap-2">
+                          <span className="text-[15px] font-semibold">
+                            {sc.title}
+                          </span>
+                          <span className="text-[12px] text-[var(--text-secondary)]">
+                            {sc.location || "No location"} · {sc.timeOfDay}
+                          </span>
                         </div>
+                        {sc.scriptText && (
+                          <p className="mt-1 line-clamp-2 text-[13px] text-[var(--text-secondary)]">
+                            {sc.scriptText}
+                          </p>
+                        )}
                       </div>
                     </div>
-                  );
-                })}
+                  </div>
+                ))}
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-2 border-t hairline-divider px-6 py-4">
@@ -991,6 +1212,492 @@ export function ScriptView({ project, readOnly, onChange }: Props) {
                     className="rounded-full bg-[var(--anchor-bg)] px-5 py-2 text-[13px] font-medium text-[var(--anchor-text)] hover:opacity-90"
                   >
                     Replace Existing
+                  </button>
+                </div>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Review & Apply Full Auto-Plan Shoot Modal */}
+      <AnimatePresence>
+        {autoPlan && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={() => setAutoPlan(null)}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-md"
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.96, y: 12 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.96, y: 8 }}
+              transition={SPRING}
+              onClick={(e) => e.stopPropagation()}
+              className="glass-modal flex max-h-[88vh] w-full max-w-4xl flex-col overflow-hidden rounded-[28px]"
+            >
+              {/* Modal Header */}
+              <div className="flex items-center justify-between border-b hairline-divider px-6 py-4">
+                <div>
+                  <p className="text-[11px] font-medium uppercase tracking-[0.12em] text-[var(--accent)]">
+                    Auto-Plan Entire Shoot
+                  </p>
+                  <h3 className="text-[18px] font-semibold tracking-[-0.02em]">
+                    Choose which sections to apply to your project
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setAutoPlan(null)}
+                  className="flex h-9 w-9 items-center justify-center rounded-full text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              {/* Scrollable Section Previews */}
+              <div className="flex-1 space-y-5 overflow-y-auto p-6">
+                {/* 1. Logline, Scenes & Shot List */}
+                <section
+                  className={`rounded-[22px] border hairline-divider p-4 sm:p-5 transition-opacity ${
+                    autoPlan.includeScenesShots
+                      ? "bg-[var(--bg-subtle)]"
+                      : "opacity-55"
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setAutoPlan((prev) =>
+                          prev
+                            ? {
+                                ...prev,
+                                includeScenesShots: !prev.includeScenesShots,
+                              }
+                            : null
+                        )
+                      }
+                      className="flex items-center gap-3 text-left"
+                    >
+                      <span
+                        className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md border ${
+                          autoPlan.includeScenesShots
+                            ? "border-transparent bg-[var(--accent)] text-white"
+                            : "border-[var(--border-hairline)] bg-[var(--bg-surface)]"
+                        }`}
+                      >
+                        {autoPlan.includeScenesShots && (
+                          <Check className="h-3.5 w-3.5" />
+                        )}
+                      </span>
+                      <div>
+                        <p className="flex items-center gap-1.5 text-[15px] font-semibold">
+                          <Clapperboard className="h-4 w-4 text-[var(--accent)]" />
+                          Logline, Scenes & Shot List
+                        </p>
+                        <p className="text-[12px] text-[var(--text-secondary)]">
+                          {autoPlan.scenes.filter((s) => s.selected).length}{" "}
+                          scenes ·{" "}
+                          {autoPlan.shots.filter((s) => s.selected).length}{" "}
+                          shots
+                        </p>
+                      </div>
+                    </button>
+                  </div>
+
+                  {autoPlan.includeScenesShots && (
+                    <div className="mt-4 space-y-3">
+                      {autoPlan.logline && (
+                        <div className="rounded-[14px] bg-[var(--bg-surface)] px-3.5 py-2.5 text-[13px]">
+                          <span className="font-medium text-[var(--text-secondary)]">
+                            Logline:{" "}
+                          </span>
+                          <span className="text-[var(--text-primary)]">
+                            {autoPlan.logline}
+                          </span>
+                        </div>
+                      )}
+
+                      {autoPlan.scenes.map((sc, scIdx) => {
+                        const sceneShots = autoPlan.shots
+                          .map((sh, shIdx) => ({ sh, shIdx }))
+                          .filter((item) => item.sh.sceneIndex === scIdx);
+                        return (
+                          <div
+                            key={scIdx}
+                            className={`rounded-[16px] bg-[var(--bg-surface)] p-3.5 transition-opacity ${
+                              sc.selected ? "" : "opacity-50"
+                            }`}
+                          >
+                            <div className="flex items-start gap-2.5">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setAutoPlan((prev) =>
+                                    prev
+                                      ? {
+                                          ...prev,
+                                          scenes: prev.scenes.map((item, i) =>
+                                            i === scIdx
+                                              ? {
+                                                  ...item,
+                                                  selected: !item.selected,
+                                                }
+                                              : item
+                                          ),
+                                        }
+                                      : null
+                                  )
+                                }
+                                className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
+                                  sc.selected
+                                    ? "border-transparent bg-[var(--accent)] text-white"
+                                    : "border-[var(--border-hairline)]"
+                                }`}
+                              >
+                                {sc.selected && (
+                                  <Check className="h-2.5 w-2.5" />
+                                )}
+                              </button>
+                              <div className="min-w-0 flex-1">
+                                <div className="flex flex-wrap items-baseline gap-2">
+                                  <span className="text-[14px] font-semibold">
+                                    {sc.title}
+                                  </span>
+                                  <span className="text-[12px] text-[var(--text-secondary)]">
+                                    {sc.location || "Location"} · {sc.timeOfDay}
+                                  </span>
+                                </div>
+                                {sc.notes && (
+                                  <p className="mt-0.5 text-[12px] text-[var(--accent)]">
+                                    {sc.notes}
+                                  </p>
+                                )}
+
+                                {sceneShots.length > 0 && (
+                                  <div className="mt-2.5 space-y-1 border-t hairline-divider pt-2.5">
+                                    {sceneShots.map(({ sh, shIdx }) => (
+                                      <button
+                                        key={shIdx}
+                                        type="button"
+                                        onClick={() =>
+                                          setAutoPlan((prev) =>
+                                            prev
+                                              ? {
+                                                  ...prev,
+                                                  shots: prev.shots.map(
+                                                    (item, i) =>
+                                                      i === shIdx
+                                                        ? {
+                                                            ...item,
+                                                            selected:
+                                                              !item.selected,
+                                                          }
+                                                        : item
+                                                  ),
+                                                }
+                                              : null
+                                          )
+                                        }
+                                        className={`flex w-full items-start gap-2 rounded-[10px] px-2 py-1.5 text-left text-[12.5px] transition-colors hover:bg-[var(--bg-subtle)] ${
+                                          sh.selected
+                                            ? ""
+                                            : "opacity-45 line-through"
+                                        }`}
+                                      >
+                                        <span
+                                          className={`mt-0.5 flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded border ${
+                                            sh.selected
+                                              ? "border-transparent bg-[var(--accent)] text-white"
+                                              : "border-[var(--border-hairline)]"
+                                          }`}
+                                        >
+                                          {sh.selected && (
+                                            <Check className="h-2 w-2" />
+                                          )}
+                                        </span>
+                                        <div className="min-w-0 flex-1">
+                                          <p className="font-medium text-[var(--text-primary)]">
+                                            {sh.description}
+                                          </p>
+                                          <p className="font-mono text-[11px] tabular-nums text-[var(--text-secondary)]">
+                                            {sh.shotSize} · {sh.movement} ·{" "}
+                                            {sh.lens} · {sh.durationSec}s
+                                          </p>
+                                        </div>
+                                      </button>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </section>
+
+                {/* 2. Color Palette & Moodboard Look Direction */}
+                <section
+                  className={`rounded-[22px] border hairline-divider p-4 sm:p-5 transition-opacity ${
+                    autoPlan.includeMoodboard
+                      ? "bg-[var(--bg-subtle)]"
+                      : "opacity-55"
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setAutoPlan((prev) =>
+                        prev
+                          ? {
+                              ...prev,
+                              includeMoodboard: !prev.includeMoodboard,
+                            }
+                          : null
+                      )
+                    }
+                    className="flex items-center gap-3 text-left"
+                  >
+                    <span
+                      className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md border ${
+                        autoPlan.includeMoodboard
+                          ? "border-transparent bg-[var(--accent)] text-white"
+                          : "border-[var(--border-hairline)] bg-[var(--bg-surface)]"
+                      }`}
+                    >
+                      {autoPlan.includeMoodboard && (
+                        <Check className="h-3.5 w-3.5" />
+                      )}
+                    </span>
+                    <div>
+                      <p className="flex items-center gap-1.5 text-[15px] font-semibold">
+                        <Palette className="h-4 w-4 text-[var(--accent)]" />
+                        Color Palette & Moodboard Direction
+                      </p>
+                      <p className="text-[12px] text-[var(--text-secondary)]">
+                        {autoPlan.colorPalette.length} swatches ·{" "}
+                        {autoPlan.moodIdeas.length} look notes
+                        {autoPlan.targetLut ? ` · ${autoPlan.targetLut}` : ""}
+                      </p>
+                    </div>
+                  </button>
+
+                  {autoPlan.includeMoodboard && (
+                    <div className="mt-4 space-y-3">
+                      {autoPlan.colorPalette.length > 0 && (
+                        <div className="flex flex-wrap gap-2">
+                          {autoPlan.colorPalette.map((sw, i) => (
+                            <div
+                              key={i}
+                              className="flex items-center gap-2 rounded-full bg-[var(--bg-surface)] py-1 pl-1.5 pr-3 text-[12px]"
+                            >
+                              <span
+                                className="h-5 w-5 rounded-full border border-black/10"
+                                style={{ backgroundColor: sw.hex }}
+                              />
+                              <span className="font-medium">{sw.name}</span>
+                              <span className="font-mono text-[11px] text-[var(--text-secondary)]">
+                                {sw.hex}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      {autoPlan.moodIdeas.length > 0 && (
+                        <div className="grid gap-2 sm:grid-cols-2">
+                          {autoPlan.moodIdeas.map((m, i) => (
+                            <div
+                              key={i}
+                              className="rounded-[14px] bg-[var(--bg-surface)] px-3.5 py-2.5 text-[12.5px]"
+                            >
+                              <span className="text-[10.5px] font-medium uppercase tracking-[0.08em] text-[var(--accent)]">
+                                {m.vibeTag}
+                                {m.sceneIndex >= 0 &&
+                                autoPlan.scenes[m.sceneIndex]
+                                  ? ` · ${autoPlan.scenes[m.sceneIndex].title}`
+                                  : ""}
+                              </span>
+                              <p className="mt-0.5 text-[var(--text-primary)]">
+                                {m.caption}
+                              </p>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </section>
+
+                {/* 3. Shoot Prep (Gear, Schedule, Crew, Locations) */}
+                <section
+                  className={`rounded-[22px] border hairline-divider p-4 sm:p-5 transition-opacity ${
+                    autoPlan.includePrep ? "bg-[var(--bg-subtle)]" : "opacity-55"
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setAutoPlan((prev) =>
+                        prev ? { ...prev, includePrep: !prev.includePrep } : null
+                      )
+                    }
+                    className="flex items-center gap-3 text-left"
+                  >
+                    <span
+                      className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md border ${
+                        autoPlan.includePrep
+                          ? "border-transparent bg-[var(--accent)] text-white"
+                          : "border-[var(--border-hairline)] bg-[var(--bg-surface)]"
+                      }`}
+                    >
+                      {autoPlan.includePrep && (
+                        <Check className="h-3.5 w-3.5" />
+                      )}
+                    </span>
+                    <div>
+                      <p className="flex items-center gap-1.5 text-[15px] font-semibold">
+                        <ClipboardCheck className="h-4 w-4 text-[var(--accent)]" />
+                        Shoot Prep (Gear, Call Sheet, Crew & Locations)
+                      </p>
+                      <p className="text-[12px] text-[var(--text-secondary)]">
+                        {autoPlan.prepItems.length} checklist items
+                      </p>
+                    </div>
+                  </button>
+
+                  {autoPlan.includePrep && autoPlan.prepItems.length > 0 && (
+                    <div className="mt-4 grid gap-2 sm:grid-cols-2">
+                      {autoPlan.prepItems.map((item, i) => (
+                        <div
+                          key={i}
+                          className="rounded-[14px] bg-[var(--bg-surface)] px-3.5 py-2.5 text-[12.5px]"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[10.5px] font-medium uppercase tracking-[0.08em] text-[var(--accent)]">
+                              {item.category}
+                            </span>
+                            {item.timeSlot && (
+                              <span className="font-mono text-[11px] tabular-nums text-[var(--text-secondary)]">
+                                {item.timeSlot}
+                              </span>
+                            )}
+                          </div>
+                          <p className="mt-0.5 font-medium text-[var(--text-primary)]">
+                            {item.title}
+                          </p>
+                          {item.detail && (
+                            <p className="mt-0.5 text-[12px] text-[var(--text-secondary)]">
+                              {item.detail}
+                            </p>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </section>
+
+                {/* 4. Starter Budget */}
+                <section
+                  className={`rounded-[22px] border hairline-divider p-4 sm:p-5 transition-opacity ${
+                    autoPlan.includeBudget
+                      ? "bg-[var(--bg-subtle)]"
+                      : "opacity-55"
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setAutoPlan((prev) =>
+                        prev
+                          ? { ...prev, includeBudget: !prev.includeBudget }
+                          : null
+                      )
+                    }
+                    className="flex items-center gap-3 text-left"
+                  >
+                    <span
+                      className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md border ${
+                        autoPlan.includeBudget
+                          ? "border-transparent bg-[var(--accent)] text-white"
+                          : "border-[var(--border-hairline)] bg-[var(--bg-surface)]"
+                      }`}
+                    >
+                      {autoPlan.includeBudget && (
+                        <Check className="h-3.5 w-3.5" />
+                      )}
+                    </span>
+                    <div>
+                      <p className="flex items-center gap-1.5 text-[15px] font-semibold">
+                        <Wallet className="h-4 w-4 text-[var(--accent)]" />
+                        Starter Budget
+                      </p>
+                      <p className="font-mono text-[12px] tabular-nums text-[var(--text-secondary)]">
+                        {autoPlan.budgetItems.length} line items · Cap $
+                        {autoPlan.budgetCap.toLocaleString()}
+                      </p>
+                    </div>
+                  </button>
+
+                  {autoPlan.includeBudget &&
+                    autoPlan.budgetItems.length > 0 && (
+                      <div className="mt-4 space-y-1.5">
+                        {autoPlan.budgetItems.map((item, i) => (
+                          <div
+                            key={i}
+                            className="flex items-center justify-between gap-3 rounded-[12px] bg-[var(--bg-surface)] px-3.5 py-2 text-[12.5px]"
+                          >
+                            <div className="min-w-0">
+                              <span className="font-medium text-[var(--text-primary)]">
+                                {item.title}
+                              </span>
+                              <span className="ml-2 text-[11px] uppercase tracking-[0.06em] text-[var(--text-secondary)]">
+                                {item.category}
+                              </span>
+                              {item.notes && (
+                                <p className="truncate text-[11.5px] text-[var(--text-secondary)]">
+                                  {item.notes}
+                                </p>
+                              )}
+                            </div>
+                            <span className="shrink-0 font-mono text-[12.5px] font-medium tabular-nums text-[var(--text-primary)]">
+                              ${item.estimated.toLocaleString()}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                </section>
+              </div>
+
+              {/* Modal Footer */}
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t hairline-divider px-6 py-4">
+                <button
+                  type="button"
+                  onClick={() => setAutoPlan(null)}
+                  className="rounded-full px-4 py-2 text-[13px] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]"
+                >
+                  Cancel
+                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => applyAutoPlan("append")}
+                    className="rounded-full bg-[var(--accent-soft)] px-4 py-2 text-[13px] font-medium text-[var(--accent)] hover:opacity-85"
+                  >
+                    Append to Shoot
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => applyAutoPlan("replace")}
+                    className="rounded-full bg-[var(--anchor-bg)] px-5 py-2 text-[13px] font-medium text-[var(--anchor-text)] hover:opacity-90"
+                  >
+                    Replace & Fill Shoot
                   </button>
                 </div>
               </div>

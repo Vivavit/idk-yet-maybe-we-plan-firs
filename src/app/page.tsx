@@ -22,6 +22,7 @@ import {
   deleteProject,
   parseImportedProject,
   subscribeProjectChanges,
+  flushPendingCloudSyncs,
 } from "@/lib/db";
 import { createBlankProject, createStarterProject } from "@/lib/starter";
 import { useTheme } from "@/lib/theme";
@@ -55,10 +56,18 @@ export default function DashboardPage() {
 
   useEffect(() => {
     loadAll();
+    flushPendingCloudSyncs().catch(() => {});
+    const onOnline = () => {
+      flushPendingCloudSyncs().then(() => loadAll()).catch(() => {});
+    };
+    window.addEventListener("online", onOnline);
     const unsub = subscribeProjectChanges(() => {
       loadAll();
     });
-    return unsub;
+    return () => {
+      window.removeEventListener("online", onOnline);
+      unsub();
+    };
   }, []);
 
   const handleCreateStarter = async () => {
@@ -79,7 +88,11 @@ export default function DashboardPage() {
 
   const handleJoinCode = (e: React.FormEvent) => {
     e.preventDefault();
-    const clean = joinCode.trim().toUpperCase();
+    const raw = joinCode.trim();
+    if (!raw) return;
+    // Allow pasting a full share URL (e.g., https://.../p/ABCD1234EFGH) or raw code
+    const urlMatch = raw.match(/\/p\/([A-Za-z0-9]+)/);
+    const clean = (urlMatch ? urlMatch[1] : raw).toUpperCase();
     if (!clean) return;
     router.push(`/p/${clean}`);
   };
@@ -231,8 +244,8 @@ export default function DashboardPage() {
                   type="text"
                   value={joinCode}
                   onChange={(e) => setJoinCode(e.target.value)}
-                  placeholder="Enter code..."
-                  maxLength={8}
+                  placeholder="Code or share link..."
+                  maxLength={120}
                   className="w-full rounded-[14px] bg-[var(--bg-subtle)] py-2.5 pl-9 pr-3 text-[13px] text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-border)]"
                 />
               </div>
