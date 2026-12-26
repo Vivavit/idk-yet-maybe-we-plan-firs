@@ -92,6 +92,28 @@ export interface PrepItem {
   isDone: boolean;
 }
 
+export type FolderColor =
+  | "blue"
+  | "indigo"
+  | "emerald"
+  | "amber"
+  | "rose"
+  | "slate";
+
+export interface ProjectFolder {
+  id: string;
+  name: string;
+  description: string;
+  color: FolderColor;
+  shareCode: string;
+  shareMode: ShareMode;
+  projectShareCodes: string[];
+  ownerName?: string;
+  origin?: "owned" | "shared";
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface Project {
   id: string;
   title: string;
@@ -110,6 +132,7 @@ export interface Project {
   colorPalette?: ColorSwatch[];
   budgetCap?: number;
   budgetItems?: BudgetItem[];
+  origin?: "owned" | "shared";
   createdAt: string;
   updatedAt: string;
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { motion } from "framer-motion";
 import {
   X,
@@ -14,10 +14,16 @@ import {
   KeyRound,
   Cloud,
   Printer,
+  FolderOpen,
 } from "lucide-react";
-import { Project, ShareMode } from "@/lib/types";
-import { exportProjectJson } from "@/lib/db";
+import { Project, ProjectFolder, ShareMode } from "@/lib/types";
+import {
+  exportProjectJson,
+  listFolders,
+  toggleProjectInFolder,
+} from "@/lib/db";
 import { isSupabaseConfigured } from "@/lib/supabase";
+import { getFolderColorMeta } from "@/lib/folderColors";
 
 const SPRING = { type: "spring" as const, stiffness: 380, damping: 32 };
 
@@ -63,6 +69,22 @@ export function ShareModal({
   onClose,
 }: Props) {
   const [copied, setCopied] = useState(false);
+  const [folders, setFolders] = useState<ProjectFolder[]>([]);
+
+  useEffect(() => {
+    listFolders()
+      .then((items) => setFolders(items.filter((f) => f.shareMode !== "view")))
+      .catch(() => {});
+  }, []);
+
+  const handleToggleFolder = async (folderId: string) => {
+    const res = await toggleProjectInFolder(folderId, project.shareCode);
+    if (res) {
+      setFolders((prev) =>
+        prev.map((f) => (f.id === res.folder.id ? res.folder : f))
+      );
+    }
+  };
 
   const shareUrl =
     typeof window !== "undefined"
@@ -124,7 +146,7 @@ export function ShareModal({
 
         {/* Copy Link Pill */}
         <div className="mt-5 flex items-center gap-2 rounded-full bg-[var(--bg-subtle)] p-1.5 pl-4">
-          <span className="min-w-0 flex-1 truncate text-[13px] text-[var(--text-primary)]">
+          <span className="min-w-0 flex-1 truncate font-mono text-[12.5px] text-[var(--text-primary)]">
             {shareUrl}
           </span>
           <button
@@ -145,6 +167,46 @@ export function ShareModal({
             )}
           </button>
         </div>
+        <p className="mt-2 px-1 text-[11.5px] text-[var(--text-secondary)]">
+          Teammates who open this link get it auto-saved under Shared With Me.
+        </p>
+
+        {/* Quick Folder Assignment */}
+        {folders.length > 0 && (
+          <div className="mt-4">
+            <label className="mb-1.5 flex items-center gap-1.5 text-[11px] font-medium text-[var(--text-secondary)]">
+              <FolderOpen className="h-3.5 w-3.5" />
+              Include in Folder
+            </label>
+            <div className="flex flex-wrap gap-1.5">
+              {folders.map((fld) => {
+                const included = fld.projectShareCodes.includes(
+                  project.shareCode.toUpperCase()
+                );
+                const colorMeta = getFolderColorMeta(fld.color);
+                return (
+                  <button
+                    key={fld.id}
+                    type="button"
+                    onClick={() => handleToggleFolder(fld.id)}
+                    className={`flex items-center gap-1.5 rounded-full px-3 py-1 text-[12px] font-medium transition-colors ${
+                      included
+                        ? "bg-[var(--accent-soft)] text-[var(--accent)] ring-1 ring-[var(--accent-border)]"
+                        : "bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                    }`}
+                  >
+                    <span
+                      className="h-2 w-2 rounded-full"
+                      style={{ backgroundColor: colorMeta.dot }}
+                    />
+                    {fld.name}
+                    {included && <Check className="h-3 w-3" />}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         {/* Optional Friend Passcode / PIN */}
         <div className="mt-5">

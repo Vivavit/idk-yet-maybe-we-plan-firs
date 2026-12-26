@@ -15,13 +15,16 @@ import {
   Moon,
   Lock,
   Printer,
+  Check,
+  X,
 } from "lucide-react";
 import { Project, ShareMode, WorkspaceTab } from "@/lib/types";
 import {
-  getProjectByShareCode,
+  openProjectByShareCode,
   saveProjectWithStatus,
   subscribeProjectChanges,
   flushPendingCloudSyncs,
+  requestPersistentStorage,
 } from "@/lib/db";
 import { isSupabaseConfigured } from "@/lib/supabase";
 import {
@@ -44,7 +47,8 @@ import { ShareModal } from "@/components/ShareModal";
 import { ProductionPacketModal } from "@/components/ProductionPacketModal";
 import { FriendAvatar, ProfileModal } from "@/components/ProfileModal";
 import { LiveCursors } from "@/components/LiveCursors";
-import { AppLogo, CuteSlateBuddy } from "@/components/AppIcons";
+import { AppLogo, CuteSlateBuddy, CuteThemeIcon } from "@/components/AppIcons";
+import { CuteTransitionLoader } from "@/components/CuteTransitionLoader";
 
 const SPRING = { type: "spring" as const, stiffness: 380, damping: 32 };
 
@@ -101,6 +105,13 @@ export default function ProjectWorkspacePage() {
     "idle" | "saving" | "synced" | "error"
   >("idle");
   const [syncError, setSyncError] = useState<string | null>(null);
+  const [savedFromShareNotice, setSavedFromShareNotice] = useState(false);
+  const [introDone, setIntroDone] = useState(false);
+
+  useEffect(() => {
+    const t = setTimeout(() => setIntroDone(true), 420);
+    return () => clearTimeout(t);
+  }, [shareCode]);
 
   // Friend Profile (Name + Avatar)
   const [profile, setProfile] = useState<FriendProfile | null>(null);
@@ -116,6 +127,7 @@ export default function ProjectWorkspacePage() {
   const [pinError, setPinError] = useState(false);
 
   useEffect(() => {
+    requestPersistentStorage();
     const existing = loadFriendProfile();
     if (existing) {
       setProfile(existing);
@@ -127,10 +139,14 @@ export default function ProjectWorkspacePage() {
   const loadProject = useCallback(async () => {
     if (!shareCode) return;
     try {
-      const found = await getProjectByShareCode(shareCode);
+      const { project: found, savedFromShare } =
+        await openProjectByShareCode(shareCode);
       if (found) {
         setProject(found);
         setNotFound(false);
+        if (savedFromShare) {
+          setSavedFromShareNotice(true);
+        }
         if (!found.passcode) {
           setUnlocked(true);
         } else if (typeof window !== "undefined") {
@@ -356,11 +372,12 @@ export default function ProjectWorkspacePage() {
     );
   }
 
-  if (!project) {
+  if (!project || !introDone) {
     return (
-      <div className="flex min-h-screen items-center justify-center text-[14px] text-[var(--text-secondary)]">
-        Opening workspace...
-      </div>
+      <CuteTransitionLoader
+        kind="shoot"
+        title={project?.title || "Opening Shoot"}
+      />
     );
   }
 
@@ -465,11 +482,7 @@ export default function ProjectWorkspacePage() {
               aria-label="Toggle theme"
               className="flex h-8 w-8 items-center justify-center rounded-full text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]"
             >
-              {theme === "dark" ? (
-                <Sun className="h-4 w-4" />
-              ) : (
-                <Moon className="h-4 w-4" />
-              )}
+              <CuteThemeIcon theme={theme} />
             </button>
           )}
           <button
@@ -672,11 +685,7 @@ export default function ProjectWorkspacePage() {
                   aria-label="Toggle theme"
                   className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--bg-subtle)] text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]"
                 >
-                  {theme === "dark" ? (
-                    <Sun className="h-4 w-4" />
-                  ) : (
-                    <Moon className="h-4 w-4" />
-                  )}
+                  <CuteThemeIcon theme={theme} />
                 </button>
               )}
               <button
@@ -703,6 +712,30 @@ export default function ProjectWorkspacePage() {
 
         {/* MAIN EXPANSIVE CANVAS */}
         <main className="min-w-0">
+          <AnimatePresence>
+            {savedFromShareNotice && (
+              <motion.div
+                initial={{ opacity: 0, y: -8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -8 }}
+                transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+                className="mb-4 flex items-center justify-between gap-3 rounded-[18px] bg-[var(--accent-soft)] px-4 py-2.5 text-[12.5px] text-[var(--accent)]"
+              >
+                <span className="flex items-center gap-2">
+                  <Check className="h-4 w-4 shrink-0" />
+                  Saved to your workspace under <strong>Shared With Me</strong> — you can open it anytime from your Dashboard.
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setSavedFromShareNotice(false)}
+                  aria-label="Dismiss saved notice"
+                  className="rounded-full p-1 hover:bg-black/10"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </motion.div>
+            )}
+          </AnimatePresence>
           {syncError && (
             <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-[18px] border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-[12px] text-amber-700 dark:text-amber-300">
               <span>{syncError}</span>
@@ -723,48 +756,51 @@ export default function ProjectWorkspacePage() {
             </div>
           )}
 
-          <motion.div
-            key={activeTab}
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-          >
-            {activeTab === "script" && (
-              <ScriptView
-                project={project}
-                readOnly={readOnly}
-                onChange={handleProjectChange}
-              />
-            )}
-            {activeTab === "shots" && (
-              <ShotListView
-                project={project}
-                readOnly={readOnly}
-                onChange={handleProjectChange}
-              />
-            )}
-            {activeTab === "moodboard" && (
-              <MoodboardView
-                project={project}
-                readOnly={readOnly}
-                onChange={handleProjectChange}
-              />
-            )}
-            {activeTab === "prep" && (
-              <ShootPrepView
-                project={project}
-                readOnly={readOnly}
-                onChange={handleProjectChange}
-              />
-            )}
-            {activeTab === "onset" && (
-              <OnSetModeView
-                project={project}
-                readOnly={readOnly}
-                onChange={handleProjectChange}
-              />
-            )}
-          </motion.div>
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.div
+              key={activeTab}
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+            >
+              {activeTab === "script" && (
+                <ScriptView
+                  project={project}
+                  readOnly={readOnly}
+                  onChange={handleProjectChange}
+                />
+              )}
+              {activeTab === "shots" && (
+                <ShotListView
+                  project={project}
+                  readOnly={readOnly}
+                  onChange={handleProjectChange}
+                />
+              )}
+              {activeTab === "moodboard" && (
+                <MoodboardView
+                  project={project}
+                  readOnly={readOnly}
+                  onChange={handleProjectChange}
+                />
+              )}
+              {activeTab === "prep" && (
+                <ShootPrepView
+                  project={project}
+                  readOnly={readOnly}
+                  onChange={handleProjectChange}
+                />
+              )}
+              {activeTab === "onset" && (
+                <OnSetModeView
+                  project={project}
+                  readOnly={readOnly}
+                  onChange={handleProjectChange}
+                />
+              )}
+            </motion.div>
+          </AnimatePresence>
         </main>
       </div>
 
@@ -818,6 +854,7 @@ export default function ProjectWorkspacePage() {
           <ProfileModal
             initialProfile={profile}
             canDismiss={Boolean(profile)}
+            submitLabel={profile ? "Save Profile" : "Save & Enter Shoot"}
             onSave={handleProfileSave}
             onClose={() => setShowProfileModal(false)}
           />

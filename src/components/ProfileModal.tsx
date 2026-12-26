@@ -59,6 +59,7 @@ export function FriendAvatar({
 interface Props {
   initialProfile: FriendProfile | null;
   canDismiss: boolean;
+  submitLabel?: string;
   onSave: (profile: FriendProfile) => void;
   onClose?: () => void;
 }
@@ -66,6 +67,7 @@ interface Props {
 export function ProfileModal({
   initialProfile,
   canDismiss,
+  submitLabel = "Save Profile",
   onSave,
   onClose,
 }: Props) {
@@ -166,7 +168,7 @@ export function ProfileModal({
                 {previewProfile.name}
               </p>
               <p className="text-[12px] text-[var(--text-secondary)]">
-                No account or password needed
+                Saved in this browser · no login needed
               </p>
             </div>
             <input
@@ -241,7 +243,7 @@ export function ProfileModal({
             className="flex w-full items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#3B82F6] to-[#2563EB] py-3 text-[14px] font-medium text-white shadow-[0_10px_24px_rgba(37,99,235,0.28)] transition-opacity hover:opacity-95"
           >
             <Check className="h-4 w-4" />
-            Enter Shoot
+            {submitLabel}
           </button>
         </form>
       </motion.div>
