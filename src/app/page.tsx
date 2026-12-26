@@ -530,8 +530,8 @@ export default function DashboardPage() {
       {/* Main Responsive App Shell */}
       <div className="mx-auto grid max-w-[1560px] gap-6 lg:grid-cols-[276px_1fr] xl:grid-cols-[276px_1fr_296px]">
         {/* LEFT FROSTED SIDEBAR (Desktop) */}
-        <aside className="glass-surface sticky top-6 hidden h-[calc(100vh-3rem)] flex-col justify-between overflow-y-auto rounded-[28px] p-5 lg:flex">
-          <div>
+        <aside className="glass-surface sticky top-6 hidden h-[calc(100vh-3rem)] flex-col overflow-hidden rounded-[28px] p-5 lg:flex">
+          <div className="min-h-0 flex-1 overflow-y-auto pr-0.5">
             {/* Brand Header */}
             <div className="flex items-center gap-3 px-1">
               <AppLogo className="h-10 w-10" />
@@ -779,8 +779,8 @@ export default function DashboardPage() {
             </form>
           </div>
 
-          {/* Sidebar Footer: Cute Buddy + Theme Switch */}
-          <div className="mt-5 space-y-2.5 border-t hairline-divider pt-4">
+          {/* Sidebar Footer: Cute Buddy + Theme Switch (always pinned in view) */}
+          <div className="mt-3 shrink-0 space-y-2.5 border-t hairline-divider pt-3">
             <CuteSlateBuddy progress={overallPct} compact />
             <button
               type="button"
@@ -795,8 +795,9 @@ export default function DashboardPage() {
 
         {/* CENTER WORKSPACE: FOLDERS + SHOOTS GRID */}
         <main className="surface-card min-h-[calc(100vh-3rem)] rounded-[28px] p-5 sm:p-7 lg:p-8">
-          {/* Mobile Navigation & Folder Chips (< lg) */}
+          {/* Mobile Buddy + Navigation & Folder Chips (< lg) */}
           <div className="mb-5 space-y-3 lg:hidden">
+            <CuteSlateBuddy progress={overallPct} compact />
             <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
               {(
                 [

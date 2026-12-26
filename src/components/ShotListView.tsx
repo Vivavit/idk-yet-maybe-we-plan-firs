@@ -641,7 +641,7 @@ export function ShotListView({ project, readOnly, onChange }: Props) {
                               <div className="absolute inset-0 flex items-center justify-center bg-black/35 opacity-0 transition-opacity group-hover:opacity-100">
                                 <span className="flex items-center gap-1 rounded-full bg-white/90 px-3 py-1 text-[11px] font-medium text-black">
                                   <PenTool className="h-3 w-3" />
-                                  Edit Sketch
+                                  Edit Board
                                 </span>
                               </div>
                             </>
@@ -649,7 +649,7 @@ export function ShotListView({ project, readOnly, onChange }: Props) {
                             <div className="flex flex-col items-center gap-1.5 text-[var(--text-secondary)] group-hover:text-[var(--accent)]">
                               <PenTool className="h-4 w-4" />
                               <span className="text-[11px] font-medium">
-                                Draw Storyboard
+                                Draw & Templates
                               </span>
                             </div>
                           )}

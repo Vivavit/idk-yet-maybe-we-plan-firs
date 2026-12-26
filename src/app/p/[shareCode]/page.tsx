@@ -508,8 +508,8 @@ export default function ProjectWorkspacePage() {
       {/* Desktop App Shell: Left Frosted Sidebar + Expansive Main Canvas */}
       <div className="mx-auto grid max-w-[1600px] gap-6 lg:grid-cols-[264px_1fr]">
         {/* LEFT FROSTED SIDEBAR (Desktop lg+) */}
-        <aside className="glass-surface sticky top-6 hidden h-[calc(100vh-3rem)] flex-col justify-between overflow-y-auto rounded-[28px] p-5 lg:flex">
-          <div>
+        <aside className="glass-surface sticky top-6 hidden h-[calc(100vh-3rem)] flex-col overflow-hidden rounded-[28px] p-5 lg:flex">
+          <div className="min-h-0 flex-1 overflow-y-auto pr-0.5">
             {/* Top Brand + Back */}
             <div className="flex items-center justify-between gap-2">
               <button
@@ -658,8 +658,8 @@ export default function ProjectWorkspacePage() {
             )}
           </div>
 
-          {/* Bottom Cute Buddy + Shoot Progress + Controls */}
-          <div className="mt-4 space-y-3">
+          {/* Bottom Cute Buddy + Shoot Progress + Controls (always pinned in view) */}
+          <div className="mt-3 shrink-0 space-y-3 border-t hairline-divider pt-3">
             <CuteSlateBuddy progress={pct} compact />
 
             <div className="rounded-[20px] bg-[var(--bg-subtle)] p-3.5">
@@ -712,6 +712,9 @@ export default function ProjectWorkspacePage() {
 
         {/* MAIN EXPANSIVE CANVAS */}
         <main className="min-w-0">
+          <div className="mb-4 lg:hidden">
+            <CuteSlateBuddy progress={pct} compact />
+          </div>
           <AnimatePresence>
             {savedFromShareNotice && (
               <motion.div

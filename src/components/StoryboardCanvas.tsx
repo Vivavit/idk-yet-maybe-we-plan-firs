@@ -897,13 +897,13 @@ export function StoryboardCanvas({
         {/* Main Studio Body: Left Drag & Drop Template Tray + Right Canvas */}
         <div className="grid min-h-0 flex-1 overflow-y-auto lg:grid-cols-[232px_1fr] lg:overflow-hidden">
           {/* Drag-and-Drop Stamp Templates Sidebar */}
-          <aside className="flex flex-col border-b hairline-divider bg-[var(--bg-surface)] lg:border-b-0 lg:border-r lg:overflow-hidden">
+          <aside className="flex shrink-0 flex-col border-b hairline-divider bg-[var(--bg-surface)] lg:border-b-0 lg:border-r lg:overflow-hidden">
             <div className="border-b hairline-divider px-3.5 py-2.5">
               <p className="text-[11px] font-semibold tracking-tight text-[var(--text-primary)]">
                 Drag & Drop Templates
               </p>
               <p className="text-[11px] text-[var(--text-secondary)]">
-                Drag onto canvas or click to add
+                Drag or tap to place onto frame
               </p>
               <div className="mt-2 flex items-center gap-1 rounded-full bg-[var(--bg-subtle)] p-0.5 text-[11px] font-medium">
                 {(
@@ -930,7 +930,7 @@ export function StoryboardCanvas({
               </div>
             </div>
 
-            <div className="grid grid-cols-3 gap-1.5 overflow-y-auto p-2.5 sm:grid-cols-5 lg:grid-cols-2">
+            <div className="flex gap-1.5 overflow-x-auto p-2.5 lg:grid lg:grid-cols-2 lg:overflow-x-visible lg:overflow-y-auto">
               {filteredTemplates.map((tpl) => (
                 <button
                   key={tpl.id}
@@ -941,8 +941,8 @@ export function StoryboardCanvas({
                     e.dataTransfer.effectAllowed = "copy";
                   }}
                   onClick={() => addStampAt(tpl.id)}
-                  title={`Drag or click to place ${tpl.label}`}
-                  className="flex flex-col items-center justify-center rounded-[14px] bg-[var(--bg-subtle)] px-2 py-2 text-center transition-all hover:bg-[var(--accent-soft)] hover:ring-1 hover:ring-[var(--accent-border)] active:scale-95 cursor-grab active:cursor-grabbing"
+                  title={`Drag or tap to place ${tpl.label}`}
+                  className="flex min-w-[76px] shrink-0 flex-col items-center justify-center rounded-[14px] bg-[var(--bg-subtle)] px-2 py-2 text-center transition-all hover:bg-[var(--accent-soft)] hover:ring-1 hover:ring-[var(--accent-border)] active:scale-95 cursor-grab active:cursor-grabbing lg:min-w-0"
                 >
                   <StampThumbnail stampId={tpl.id} />
                   <span className="mt-0.5 line-clamp-1 text-[10.5px] font-medium text-[var(--text-primary)]">

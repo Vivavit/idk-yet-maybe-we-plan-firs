@@ -160,6 +160,24 @@ export const STAMP_TEMPLATES: StampTemplate[] = [
 
 export const VALID_STAMP_IDS: StampId[] = STAMP_TEMPLATES.map((t) => t.id);
 
+function drawRoundedRectPath(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number
+): void {
+  const radius = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + radius, y);
+  ctx.arcTo(x + w, y, x + w, y + h, radius);
+  ctx.arcTo(x + w, y + h, x, y + h, radius);
+  ctx.arcTo(x, y + h, x, y, radius);
+  ctx.arcTo(x, y, x + w, y, radius);
+  ctx.closePath();
+}
+
 /**
  * Draws a crisp, stylized storyboard stamp directly onto a Canvas 2D context
  * centered at (x, y) using normalized -50..50 coordinates scaled by `scale * 1.4`.
@@ -221,8 +239,7 @@ export function drawStampOnCanvas(
 
       // Head
       ctx.fillStyle = "#CE9B6E";
-      ctx.beginPath();
-      ctx.roundRect(-24, -20, 48, 34, 16);
+      drawRoundedRectPath(ctx, -24, -20, 48, 34, 16);
       ctx.fill();
       ctx.stroke();
 
@@ -650,8 +667,7 @@ export function drawStampOnCanvas(
       ctx.stroke();
       // Camera body
       ctx.fillStyle = "#27272A";
-      ctx.beginPath();
-      ctx.roundRect(-28, -14, 42, 26, 6);
+      drawRoundedRectPath(ctx, -28, -14, 42, 26, 6);
       ctx.fill();
       ctx.stroke();
       // Matte box / lens
@@ -725,15 +741,13 @@ export function drawStampOnCanvas(
       ctx.stroke();
 
       ctx.fillStyle = "#D6C7B2";
-      ctx.beginPath();
-      ctx.roundRect(-36, -2, 72, 9, 3);
+      drawRoundedRectPath(ctx, -36, -2, 72, 9, 3);
       ctx.fill();
       ctx.stroke();
 
       // Coffee mug
       ctx.fillStyle = "#FAFAF8";
-      ctx.beginPath();
-      ctx.roundRect(-10, -16, 16, 14, 3);
+      drawRoundedRectPath(ctx, -10, -16, 16, 14, 3);
       ctx.fill();
       ctx.stroke();
       ctx.beginPath();
@@ -784,8 +798,7 @@ export function drawStampOnCanvas(
       ctx.fillStyle = "rgba(219, 234, 254, 0.55)";
       ctx.strokeStyle = ink;
       ctx.lineWidth = 3.2;
-      ctx.beginPath();
-      ctx.roundRect(-32, -34, 64, 68, 4);
+      drawRoundedRectPath(ctx, -32, -34, 64, 68, 4);
       ctx.fill();
       ctx.stroke();
       ctx.beginPath();
