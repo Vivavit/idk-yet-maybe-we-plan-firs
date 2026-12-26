@@ -11,6 +11,8 @@ import {
   Users,
   MapPin,
   Wallet,
+  CalendarDays,
+  UserCheck,
   Pencil,
   X,
 } from "lucide-react";
@@ -20,10 +22,12 @@ import {
   PrepCategory,
   PrepItem,
   Project,
+  TimeOfDay,
 } from "@/lib/types";
 import { generateId } from "@/lib/db";
+import { loadFriendProfile } from "@/lib/profile";
 
-type PrepSection = PrepCategory | "budget";
+type PrepSection = PrepCategory | "stripboard" | "budget";
 
 const SECTIONS: {
   id: PrepSection;
@@ -56,12 +60,25 @@ const SECTIONS: {
     placeholder: "Add location or parking note...",
   },
   {
+    id: "stripboard",
+    label: "Stripboard",
+    icon: <CalendarDays className="h-4 w-4" />,
+    placeholder: "",
+  },
+  {
     id: "budget",
     label: "Budget",
     icon: <Wallet className="h-4 w-4" />,
     placeholder: "Add rental, props, coffee, transport...",
   },
 ];
+
+const TOD_STRIP_STYLE: Record<TimeOfDay, string> = {
+  Day: "bg-amber-500/12 text-amber-800 dark:text-amber-300",
+  "Golden Hour": "bg-orange-500/14 text-orange-800 dark:text-orange-300",
+  Night: "bg-indigo-500/14 text-indigo-800 dark:text-indigo-300",
+  Indoor: "bg-slate-500/12 text-slate-700 dark:text-slate-300",
+};
 
 const BUDGET_CATEGORIES: { id: BudgetCategory; label: string }[] = [
   { id: "gear", label: "Gear / Rental" },
@@ -92,12 +109,18 @@ export function ShootPrepView({ project, readOnly, onChange }: Props) {
   const [title, setTitle] = useState("");
   const [detail, setDetail] = useState("");
   const [timeSlot, setTimeSlot] = useState("");
+  const [assignee, setAssignee] = useState("");
+  const [assigneeFilter, setAssigneeFilter] = useState<string>("all");
+
+  // Stripboard extra empty days
+  const [extraDays, setExtraDays] = useState(0);
 
   // Checklist inline edit state
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editTitle, setEditTitle] = useState("");
   const [editDetail, setEditDetail] = useState("");
   const [editTimeSlot, setEditTimeSlot] = useState("");
+  const [editAssignee, setEditAssignee] = useState("");
 
   // Budget add state
   const [bdgCategory, setBdgCategory] = useState<BudgetCategory>("gear");
@@ -108,14 +131,78 @@ export function ShootPrepView({ project, readOnly, onChange }: Props) {
 
   const activeMeta = SECTIONS.find((s) => s.id === section)!;
 
+  // Crew names autocomplete (Crew list + saved profile + existing assignees)
+  const crewSuggestions = Array.from(
+    new Set(
+      [
+        loadFriendProfile()?.name || "",
+        ...project.prepItems
+          .filter((i) => i.category === "crew")
+          .map((i) => i.title.split("—")[0].split("-")[0].trim()),
+        ...project.prepItems.map((i) => (i.assignee || "").trim()),
+      ].filter(Boolean)
+    )
+  );
+
   // Checklist derivations
-  const items =
-    section !== "budget"
-      ? project.prepItems.filter((i) => i.category === section)
-      : [];
-  const doneCount = items.filter((i) => i.isDone).length;
+  const isChecklistSection =
+    section !== "budget" && section !== "stripboard";
+  const allSectionItems = isChecklistSection
+    ? project.prepItems.filter((i) => i.category === section)
+    : [];
+  const sectionAssignees = Array.from(
+    new Set(
+      allSectionItems
+        .map((i) => (i.assignee || "").trim())
+        .filter(Boolean)
+    )
+  );
+  const items = allSectionItems.filter((i) => {
+    if (assigneeFilter === "all") return true;
+    if (assigneeFilter === "unassigned") return !(i.assignee || "").trim();
+    return (i.assignee || "").trim() === assigneeFilter;
+  });
+  const doneCount = allSectionItems.filter((i) => i.isDone).length;
   const pct =
-    items.length > 0 ? Math.round((doneCount / items.length) * 100) : 0;
+    allSectionItems.length > 0
+      ? Math.round((doneCount / allSectionItems.length) * 100)
+      : 0;
+
+  // Stripboard derivations
+  const maxSceneDay = project.scenes.reduce(
+    (max, sc) => Math.max(max, sc.shootDay || 1),
+    1
+  );
+  const totalShootDays = Math.max(1, maxSceneDay + extraDays);
+  const shootDayNumbers = Array.from(
+    { length: totalShootDays },
+    (_, idx) => idx + 1
+  );
+
+  const setSceneShootDay = (sceneId: string, day: number) => {
+    if (readOnly) return;
+    onChange({
+      ...project,
+      scenes: project.scenes.map((sc) =>
+        sc.id === sceneId ? { ...sc, shootDay: day } : sc
+      ),
+    });
+  };
+
+  const autoGroupScenesByLocation = () => {
+    if (readOnly || project.scenes.length === 0) return;
+    const locToDay = new Map<string, number>();
+    let nextDay = 1;
+    const updated = project.scenes.map((sc) => {
+      const key = (sc.location || "general").trim().toLowerCase();
+      if (!locToDay.has(key)) {
+        locToDay.set(key, nextDay++);
+      }
+      return { ...sc, shootDay: locToDay.get(key)! };
+    });
+    setExtraDays(0);
+    onChange({ ...project, scenes: updated });
+  };
 
   // Budget derivations
   const budgetItems = project.budgetItems || [];
@@ -136,13 +223,14 @@ export function ShootPrepView({ project, readOnly, onChange }: Props) {
   // Checklist handlers
   const addItem = (e: React.FormEvent) => {
     e.preventDefault();
-    if (readOnly || section === "budget" || !title.trim()) return;
+    if (readOnly || !isChecklistSection || !title.trim()) return;
     const next: PrepItem = {
       id: generateId("prp"),
       category: section,
       title: title.trim(),
       detail: detail.trim(),
       timeSlot: section === "schedule" ? timeSlot.trim() : "",
+      assignee: assignee.trim() || undefined,
       isDone: false,
     };
     onChange({
@@ -152,6 +240,7 @@ export function ShootPrepView({ project, readOnly, onChange }: Props) {
     setTitle("");
     setDetail("");
     setTimeSlot("");
+    setAssignee("");
   };
 
   const toggleItem = (id: string) => {
@@ -170,6 +259,7 @@ export function ShootPrepView({ project, readOnly, onChange }: Props) {
     setEditTitle(item.title);
     setEditDetail(item.detail);
     setEditTimeSlot(item.timeSlot || "");
+    setEditAssignee(item.assignee || "");
   };
 
   const saveEditItem = (e: React.FormEvent) => {
@@ -184,6 +274,7 @@ export function ShootPrepView({ project, readOnly, onChange }: Props) {
               title: editTitle.trim(),
               detail: editDetail.trim(),
               timeSlot: i.category === "schedule" ? editTimeSlot.trim() : "",
+              assignee: editAssignee.trim() || undefined,
             }
           : i
       ),
@@ -255,6 +346,7 @@ export function ShootPrepView({ project, readOnly, onChange }: Props) {
                 onClick={() => {
                   setSection(sec.id);
                   setEditingId(null);
+                  setAssigneeFilter("all");
                 }}
                 className={`relative flex items-center gap-1.5 rounded-full px-3.5 py-2 text-[13px] font-medium transition-colors whitespace-nowrap ${
                   active
@@ -278,12 +370,19 @@ export function ShootPrepView({ project, readOnly, onChange }: Props) {
           })}
         </div>
 
-        {section !== "budget" ? (
+        {isChecklistSection ? (
           <span className="font-mono text-[13px] tabular-nums text-[var(--text-secondary)]">
             <strong className="font-semibold text-[var(--text-primary)]">
-              {doneCount}/{items.length}
+              {doneCount}/{allSectionItems.length}
             </strong>{" "}
             ready
+          </span>
+        ) : section === "stripboard" ? (
+          <span className="font-mono text-[13px] tabular-nums text-[var(--text-secondary)]">
+            <strong className="font-semibold text-[var(--text-primary)]">
+              {totalShootDays} {totalShootDays === 1 ? "day" : "days"}
+            </strong>{" "}
+            · {project.scenes.length} scenes
           </span>
         ) : (
           <span className="font-mono text-[13px] tabular-nums text-[var(--text-secondary)]">
@@ -296,8 +395,15 @@ export function ShootPrepView({ project, readOnly, onChange }: Props) {
         )}
       </div>
 
+      {/* Crew autocomplete list */}
+      <datalist id="crew-assignee-list">
+        {crewSuggestions.map((name) => (
+          <option key={name} value={name} />
+        ))}
+      </datalist>
+
       {/* CHECKLIST VIEW (Gear, Call Sheet, Crew, Locations) */}
-      {section !== "budget" ? (
+      {isChecklistSection ? (
         <section className="surface-card rounded-[28px] p-6 sm:p-8">
           {/* Progress Hairline */}
           <div className="mb-6">
@@ -317,11 +423,11 @@ export function ShootPrepView({ project, readOnly, onChange }: Props) {
             </div>
           </div>
 
-          {/* Quick Add Form */}
+          {/* Quick Add Form with Crew Assignee */}
           {!readOnly && (
             <form
               onSubmit={addItem}
-              className="mb-6 flex flex-col gap-2.5 sm:flex-row"
+              className="mb-5 flex flex-col gap-2.5 sm:flex-row"
             >
               {section === "schedule" && (
                 <input
@@ -344,8 +450,18 @@ export function ShootPrepView({ project, readOnly, onChange }: Props) {
                 value={detail}
                 onChange={(e) => setDetail(e.target.value)}
                 placeholder="Note (optional)"
-                className="w-full rounded-full bg-[var(--bg-subtle)] px-4 py-2.5 text-[14px] text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-border)] sm:w-48"
+                className="w-full rounded-full bg-[var(--bg-subtle)] px-4 py-2.5 text-[14px] text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-border)] sm:w-44"
               />
+              {section !== "crew" && (
+                <input
+                  type="text"
+                  list="crew-assignee-list"
+                  value={assignee}
+                  onChange={(e) => setAssignee(e.target.value)}
+                  placeholder="Assign friend"
+                  className="w-full rounded-full bg-[var(--bg-subtle)] px-4 py-2.5 text-[13px] text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-border)] sm:w-36"
+                />
+              )}
               <button
                 type="submit"
                 className="flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-full bg-[var(--anchor-bg)] px-5 text-[13px] font-medium text-[var(--anchor-text)] transition-opacity hover:opacity-90"
@@ -354,6 +470,33 @@ export function ShootPrepView({ project, readOnly, onChange }: Props) {
                 Add
               </button>
             </form>
+          )}
+
+          {/* Crew Assignee Filter Bar */}
+          {sectionAssignees.length > 0 && (
+            <div className="mb-4 flex flex-wrap items-center gap-1.5">
+              <span className="mr-1 text-[11px] font-medium text-[var(--text-secondary)]">
+                Owner:
+              </span>
+              {["all", ...sectionAssignees, "unassigned"].map((name) => (
+                <button
+                  key={name}
+                  type="button"
+                  onClick={() => setAssigneeFilter(name)}
+                  className={`rounded-full px-3 py-1 text-[11.5px] font-medium transition-colors ${
+                    assigneeFilter === name
+                      ? "bg-[var(--accent-soft)] text-[var(--accent)]"
+                      : "bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  }`}
+                >
+                  {name === "all"
+                    ? "Everyone"
+                    : name === "unassigned"
+                      ? "Unassigned"
+                      : name}
+                </button>
+              ))}
+            </div>
           )}
 
           {/* Checklist Rows with Inline Editing */}
@@ -396,8 +539,18 @@ export function ShootPrepView({ project, readOnly, onChange }: Props) {
                         value={editDetail}
                         onChange={(e) => setEditDetail(e.target.value)}
                         placeholder="Note"
-                        className="w-full rounded-full bg-[var(--bg-subtle)] px-3.5 py-2 text-[13px] text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-border)] sm:w-48"
+                        className="w-full rounded-full bg-[var(--bg-subtle)] px-3.5 py-2 text-[13px] text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-border)] sm:w-44"
                       />
+                      {item.category !== "crew" && (
+                        <input
+                          type="text"
+                          list="crew-assignee-list"
+                          value={editAssignee}
+                          onChange={(e) => setEditAssignee(e.target.value)}
+                          placeholder="Assignee"
+                          className="w-full rounded-full bg-[var(--bg-subtle)] px-3.5 py-2 text-[13px] text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-border)] sm:w-32"
+                        />
+                      )}
                       <div className="flex items-center justify-end gap-1.5">
                         <button
                           type="submit"
@@ -437,7 +590,7 @@ export function ShootPrepView({ project, readOnly, onChange }: Props) {
                         {item.isDone && <Check className="h-3.5 w-3.5" />}
                       </div>
                       <div className="min-w-0">
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           {item.timeSlot && (
                             <span className="font-mono text-[12px] font-semibold tabular-nums text-[var(--accent)]">
                               {item.timeSlot}
@@ -450,6 +603,12 @@ export function ShootPrepView({ project, readOnly, onChange }: Props) {
                           >
                             {item.title}
                           </p>
+                          {item.assignee && (
+                            <span className="flex items-center gap-1 text-[11.5px] font-medium text-[var(--accent)]">
+                              <UserCheck className="h-3 w-3" />
+                              {item.assignee}
+                            </span>
+                          )}
                         </div>
                         {item.detail && (
                           <p className="mt-0.5 truncate text-[13px] text-[var(--text-secondary)]">
@@ -491,6 +650,165 @@ export function ShootPrepView({ project, readOnly, onChange }: Props) {
             </div>
           )}
         </section>
+      ) : section === "stripboard" ? (
+        /* MULTI-DAY STRIPBOARD SCHEDULE VIEW */
+        <div className="space-y-5">
+          <section className="surface-card flex flex-wrap items-center justify-between gap-3 rounded-[24px] p-5 sm:px-6">
+            <div>
+              <h3 className="text-[16px] font-semibold tracking-[-0.01em]">
+                Multi-Day Shoot Stripboard
+              </h3>
+              <p className="mt-0.5 text-[12.5px] text-[var(--text-secondary)]">
+                Group scenes by location and shoot day to minimize company moves.
+              </p>
+            </div>
+            {!readOnly && (
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={autoGroupScenesByLocation}
+                  className="rounded-full bg-[var(--bg-subtle)] px-3.5 py-2 text-[12px] font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--accent-soft)] hover:text-[var(--accent)] whitespace-nowrap"
+                >
+                  Auto-Group by Location
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setExtraDays((d) => d + 1)}
+                  className="flex items-center gap-1.5 rounded-full bg-[var(--anchor-bg)] px-4 py-2 text-[12px] font-medium text-[var(--anchor-text)] transition-opacity hover:opacity-90 whitespace-nowrap"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Add Shoot Day
+                </button>
+              </div>
+            )}
+          </section>
+
+          <div className="space-y-4">
+            {shootDayNumbers.map((dayNum) => {
+              const dayScenes = project.scenes.filter(
+                (sc) => (sc.shootDay || 1) === dayNum
+              );
+              const dayShots = dayScenes.flatMap((sc) =>
+                project.shots.filter((sh) => sh.sceneId === sc.id)
+              );
+              const dayDuration = dayShots.reduce(
+                (sum, sh) => sum + (Number(sh.durationSec) || 0),
+                0
+              );
+              const dayLocations = Array.from(
+                new Set(dayScenes.map((s) => s.location).filter(Boolean))
+              );
+
+              return (
+                <section
+                  key={dayNum}
+                  className="surface-card rounded-[26px] p-5 sm:p-6"
+                >
+                  <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2">
+                    <div>
+                      <h4 className="text-[16px] font-semibold tracking-[-0.01em]">
+                        Shoot Day {dayNum}
+                      </h4>
+                      <p className="text-[12px] text-[var(--text-secondary)]">
+                        {dayLocations.length > 0
+                          ? dayLocations.join(" · ")
+                          : "No locations assigned"}
+                      </p>
+                    </div>
+                    <span className="font-mono text-[12px] tabular-nums text-[var(--text-secondary)]">
+                      {dayScenes.length}{" "}
+                      {dayScenes.length === 1 ? "scene" : "scenes"} ·{" "}
+                      {dayShots.length}{" "}
+                      {dayShots.length === 1 ? "shot" : "shots"} · ~
+                      {dayDuration}s footage
+                    </span>
+                  </div>
+
+                  {dayScenes.length === 0 ? (
+                    <div className="rounded-[18px] bg-[var(--bg-subtle)] px-4 py-6 text-center text-[12.5px] text-[var(--text-secondary)]">
+                      No scenes scheduled on Day {dayNum}. Use the day dropdown on any scene to move it here.
+                    </div>
+                  ) : (
+                    <div className="space-y-2.5">
+                      {dayScenes.map((sc) => {
+                        const scIdx = project.scenes.findIndex(
+                          (item) => item.id === sc.id
+                        );
+                        const scShots = project.shots.filter(
+                          (sh) => sh.sceneId === sc.id
+                        );
+                        const scFilmed = scShots.filter(
+                          (sh) => sh.isFilmed
+                        ).length;
+                        const scSec = scShots.reduce(
+                          (sum, sh) => sum + (Number(sh.durationSec) || 0),
+                          0
+                        );
+
+                        return (
+                          <div
+                            key={sc.id}
+                            className="flex flex-wrap items-center justify-between gap-3 rounded-[18px] bg-[var(--bg-subtle)] px-4 py-3"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center gap-2 text-[12px]">
+                                <span className="font-mono font-semibold tabular-nums text-[var(--accent)]">
+                                  SC {String(scIdx + 1).padStart(2, "0")}
+                                </span>
+                                <span
+                                  className={`rounded-md px-2 py-0.5 text-[11px] font-medium ${
+                                    TOD_STRIP_STYLE[sc.timeOfDay]
+                                  }`}
+                                >
+                                  {sc.timeOfDay}
+                                </span>
+                                <span className="truncate font-medium text-[var(--text-primary)]">
+                                  {sc.title}
+                                </span>
+                              </div>
+                              <p className="mt-1 text-[12px] text-[var(--text-secondary)]">
+                                {sc.location || "No location"} ·{" "}
+                                <span className="font-mono tabular-nums">
+                                  {scFilmed}/{scShots.length} shots · ~{scSec}s
+                                </span>
+                                {sc.continuityNotes
+                                  ? ` · Continuity: ${sc.continuityNotes}`
+                                  : ""}
+                              </p>
+                            </div>
+
+                            {!readOnly && (
+                              <select
+                                aria-label={`Move ${sc.title} to another shoot day`}
+                                value={sc.shootDay || 1}
+                                onChange={(e) =>
+                                  setSceneShootDay(
+                                    sc.id,
+                                    Math.max(1, Number(e.target.value) || 1)
+                                  )
+                                }
+                                className="rounded-full bg-[var(--bg-surface-solid)] px-3 py-1.5 text-[12px] font-medium text-[var(--text-primary)] focus:outline-none"
+                              >
+                                {shootDayNumbers.map((d) => (
+                                  <option key={d} value={d}>
+                                    Day {d}
+                                  </option>
+                                ))}
+                                <option value={totalShootDays + 1}>
+                                  + Day {totalShootDays + 1}
+                                </option>
+                              </select>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </section>
+              );
+            })}
+          </div>
+        </div>
       ) : (
         /* BUDGET TRACKER VIEW */
         <div className="space-y-6">

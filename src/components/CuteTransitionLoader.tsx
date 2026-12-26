@@ -2,12 +2,14 @@
 
 import React, { useEffect, useState } from "react";
 import { motion } from "framer-motion";
+import { useMascotAnimal } from "@/lib/mascot";
+import { CuteAnimalArt } from "./CuteAnimalArt";
 
 const SHOOT_LINES = [
-  "Clapping the slate...",
-  "Rolling camera & sound...",
   "Setting up your scenes...",
+  "Checking the lens & light...",
   "Prepping your shot list...",
+  "Rolling camera & sound...",
 ];
 
 const FOLDER_LINES = [
@@ -29,6 +31,7 @@ export function CuteTransitionLoader({
   kind = "shoot",
   overlay = false,
 }: Props) {
+  const [animal] = useMascotAnimal();
   const lines = kind === "folder" ? FOLDER_LINES : SHOOT_LINES;
   const [lineIdx, setLineIdx] = useState(0);
 
@@ -47,7 +50,10 @@ export function CuteTransitionLoader({
     <motion.div
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
-      exit={{ opacity: 0, transition: { duration: 0.24, ease: [0.16, 1, 0.3, 1] } }}
+      exit={{
+        opacity: 0,
+        transition: { duration: 0.24, ease: [0.16, 1, 0.3, 1] },
+      }}
       transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
       className={wrapperClass}
       role="status"
@@ -60,23 +66,26 @@ export function CuteTransitionLoader({
         transition={{ type: "spring", stiffness: 380, damping: 28 }}
         className="glass-modal relative flex w-full max-w-[330px] flex-col items-center overflow-hidden rounded-[32px] px-7 py-8 text-center"
       >
-        {/* Subtle floating soft ambient circles behind mascot */}
+        {/* Warm cozy ambient glow behind our animal buddy */}
         <motion.div
           aria-hidden="true"
-          animate={{ scale: [1, 1.12, 1], opacity: [0.22, 0.35, 0.22] }}
+          animate={{ scale: [1, 1.12, 1], opacity: [0.22, 0.36, 0.22] }}
           transition={{ duration: 2.6, repeat: Infinity, ease: "easeInOut" }}
-          className="pointer-events-none absolute -top-10 h-36 w-36 rounded-full bg-[#60A5FA]/35 blur-2xl"
+          className="pointer-events-none absolute -top-8 h-36 w-36 rounded-full bg-[#F59E0B]/28 blur-2xl"
         />
 
-        {/* Animated Cute Clappy Clapperboard */}
+        {/* Animated Cute Capybara / Cat */}
         <div className="relative flex h-24 w-24 items-center justify-center">
-          {/* Tiny floating sparkle stars */}
           <motion.svg
             aria-hidden="true"
             viewBox="0 0 16 16"
-            className="absolute -left-1 top-2 h-4 w-4 text-[#60A5FA]"
-            animate={{ y: [0, -5, 0], rotate: [0, 18, 0], opacity: [0.5, 1, 0.5] }}
-            transition={{ duration: 1.8, repeat: Infinity, ease: "easeInOut" }}
+            className="absolute -left-1 top-2 h-3.5 w-3.5 text-[#F59E0B]"
+            animate={{
+              y: [0, -5, 0],
+              rotate: [0, 16, 0],
+              opacity: [0.45, 0.95, 0.45],
+            }}
+            transition={{ duration: 1.9, repeat: Infinity, ease: "easeInOut" }}
           >
             <path
               d="M8 1L9.6 6.4L15 8L9.6 9.6L8 15L6.4 9.6L1 8L6.4 6.4L8 1Z"
@@ -86,12 +95,16 @@ export function CuteTransitionLoader({
           <motion.svg
             aria-hidden="true"
             viewBox="0 0 16 16"
-            className="absolute -right-1 top-4 h-3 w-3 text-[#F59E0B]"
-            animate={{ y: [0, -4, 0], rotate: [0, -20, 0], opacity: [0.45, 0.95, 0.45] }}
+            className="absolute -right-1 top-4 h-3 w-3 text-[#60A5FA]"
+            animate={{
+              y: [0, -4, 0],
+              rotate: [0, -18, 0],
+              opacity: [0.45, 0.95, 0.45],
+            }}
             transition={{
               duration: 2.1,
               repeat: Infinity,
-              delay: 0.4,
+              delay: 0.35,
               ease: "easeInOut",
             }}
           >
@@ -101,109 +114,15 @@ export function CuteTransitionLoader({
             />
           </motion.svg>
 
-          <motion.div
-            animate={{ y: [0, -6, 0], rotate: [0, -2.5, 2.5, 0] }}
-            transition={{
-              duration: 1.35,
-              repeat: Infinity,
-              ease: [0.45, 0, 0.55, 1],
-            }}
-          >
-            <svg viewBox="0 0 64 64" fill="none" className="h-20 w-20 drop-shadow-[0_10px_18px_rgba(37,99,235,0.25)]">
-              {/* Clapperboard Hinged Top — snaps shut & opens smoothly */}
-              <motion.g
-                style={{ originX: "12px", originY: "25px" }}
-                animate={{ rotate: [-20, 0, -20] }}
-                transition={{
-                  duration: 1.15,
-                  repeat: Infinity,
-                  times: [0, 0.35, 1],
-                  ease: [0.34, 1.56, 0.64, 1],
-                }}
-              >
-                <rect
-                  x="10"
-                  y="14"
-                  width="44"
-                  height="9.5"
-                  rx="4.2"
-                  fill="currentColor"
-                  className="text-[var(--text-primary)]"
-                />
-                <path
-                  d="M19 14.5L24 23M30.5 14.5L35.5 23M42 14.5L47 23"
-                  stroke="white"
-                  strokeWidth="3.2"
-                  strokeLinecap="round"
-                  strokeOpacity="0.9"
-                />
-              </motion.g>
-
-              {/* Rounded Frosted Body */}
-              <rect
-                x="10"
-                y="24.5"
-                width="44"
-                height="30.5"
-                rx="10"
-                fill="url(#clappyLoaderGrad)"
-              />
-              {/* Glossy top sheen */}
-              <rect
-                x="14.5"
-                y="27.5"
-                width="35"
-                height="5.5"
-                rx="2.75"
-                fill="white"
-                fillOpacity="0.22"
-              />
-
-              {/* Happy Squinting Eyes */}
-              <path
-                d="M22 40C23.2 37.4 26.8 37.4 28 40"
-                stroke="white"
-                strokeWidth="3"
-                strokeLinecap="round"
-              />
-              <path
-                d="M36 40C37.2 37.4 40.8 37.4 42 40"
-                stroke="white"
-                strokeWidth="3"
-                strokeLinecap="round"
-              />
-
-              {/* Rosy Cheeks */}
-              <circle cx="19" cy="43.5" r="2.7" fill="#FBCFE8" fillOpacity="0.72" />
-              <circle cx="45" cy="43.5" r="2.7" fill="#FBCFE8" fillOpacity="0.72" />
-
-              {/* Happy Little Smile */}
-              <path
-                d="M29 44.5C30.8 46.6 33.2 46.6 35 44.5"
-                stroke="white"
-                strokeWidth="2.5"
-                strokeLinecap="round"
-              />
-
-              <defs>
-                <linearGradient
-                  id="clappyLoaderGrad"
-                  x1="10"
-                  y1="24.5"
-                  x2="54"
-                  y2="55"
-                  gradientUnits="userSpaceOnUse"
-                >
-                  <stop stopColor="#60A5FA" />
-                  <stop offset="1" stopColor="#2563EB" />
-                </linearGradient>
-              </defs>
-            </svg>
-          </motion.div>
+          <CuteAnimalArt
+            animal={animal}
+            mood="loading"
+            className="h-24 w-24 drop-shadow-[0_10px_18px_rgba(146,96,52,0.18)]"
+          />
         </div>
 
         {/* Title & Friendly Status Line */}
-        <h2 className="mt-3 line-clamp-1 text-[17px] font-semibold tracking-[-0.02em] text-[var(--text-primary)]">
+        <h2 className="mt-2 line-clamp-1 text-[17px] font-semibold tracking-[-0.02em] text-[var(--text-primary)]">
           {title || (kind === "folder" ? "Opening Folder" : "Opening Shoot")}
         </h2>
         <motion.p
@@ -216,7 +135,7 @@ export function CuteTransitionLoader({
           {subtitle || lines[lineIdx]}
         </motion.p>
 
-        {/* Cute Filmstrip Sliding Progress Bar */}
+        {/* Smooth Sliding Progress Bar */}
         <div className="mt-5 h-2 w-full overflow-hidden rounded-full bg-[var(--bg-subtle)] p-0.5">
           <motion.div
             className="h-full w-1/2 rounded-full bg-gradient-to-r from-[#60A5FA] via-[#3B82F6] to-[#2563EB]"

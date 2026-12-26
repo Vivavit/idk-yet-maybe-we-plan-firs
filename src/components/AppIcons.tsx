@@ -2,7 +2,9 @@
 
 import React, { useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { Sun, Moon } from "lucide-react";
+import { Sun, Moon, Repeat } from "lucide-react";
+import { useMascotAnimal } from "@/lib/mascot";
+import { CuteAnimalArt } from "./CuteAnimalArt";
 
 const SPRING = { type: "spring" as const, stiffness: 360, damping: 26 };
 
@@ -32,115 +34,24 @@ export function CuteEmptyClappy({
 }: {
   variant?: "shoot" | "shared" | "folder";
 }) {
-  const accentStart =
+  const [animal] = useMascotAnimal();
+  const nestBg =
     variant === "shared"
-      ? "#818CF8"
+      ? "bg-indigo-500/10"
       : variant === "folder"
-        ? "#34D399"
-        : "#60A5FA";
-  const accentEnd =
-    variant === "shared"
-      ? "#4F46E5"
-      : variant === "folder"
-        ? "#059669"
-        : "#2563EB";
-  const gradId = `empty-clappy-${variant}`;
+        ? "bg-emerald-500/10"
+        : "bg-amber-500/10";
 
   return (
-    <motion.div
-      animate={{ y: [0, -4, 0] }}
-      transition={{ duration: 3.2, repeat: Infinity, ease: "easeInOut" }}
-      className="relative mb-3 flex h-16 w-16 items-center justify-center"
+    <div
+      className={`relative mb-3 flex h-20 w-20 items-center justify-center rounded-full ${nestBg}`}
     >
-      <svg viewBox="0 0 64 64" fill="none" className="h-16 w-16 drop-shadow-sm">
-        <motion.g
-          style={{ originX: "12px", originY: "25px" }}
-          animate={{ rotate: [-14, -8, -14] }}
-          transition={{ duration: 3.2, repeat: Infinity, ease: "easeInOut" }}
-        >
-          <rect
-            x="10"
-            y="14"
-            width="44"
-            height="9"
-            rx="4"
-            fill="currentColor"
-            className="text-[var(--text-primary)]"
-          />
-          <path
-            d="M19 14.5L23.5 22.5M30.5 14.5L35 22.5M42 14.5L46.5 22.5"
-            stroke="white"
-            strokeWidth="3"
-            strokeLinecap="round"
-            strokeOpacity="0.88"
-          />
-        </motion.g>
-        <rect
-          x="10"
-          y="24.5"
-          width="44"
-          height="30"
-          rx="10"
-          fill={`url(#${gradId})`}
-        />
-        <rect
-          x="14.5"
-          y="27.5"
-          width="35"
-          height="5"
-          rx="2.5"
-          fill="white"
-          fillOpacity="0.22"
-        />
-        <motion.ellipse
-          cx="25"
-          cy="39.5"
-          rx="2.6"
-          ry="3"
-          fill="white"
-          animate={{ scaleY: [1, 1, 0.14, 1, 1] }}
-          transition={{
-            duration: 4.4,
-            repeat: Infinity,
-            times: [0, 0.88, 0.92, 0.96, 1],
-          }}
-        />
-        <motion.ellipse
-          cx="39"
-          cy="39.5"
-          rx="2.6"
-          ry="3"
-          fill="white"
-          animate={{ scaleY: [1, 1, 0.14, 1, 1] }}
-          transition={{
-            duration: 4.4,
-            repeat: Infinity,
-            times: [0, 0.88, 0.92, 0.96, 1],
-          }}
-        />
-        <circle cx="19.5" cy="43.5" r="2.5" fill="#FBCFE8" fillOpacity="0.72" />
-        <circle cx="44.5" cy="43.5" r="2.5" fill="#FBCFE8" fillOpacity="0.72" />
-        <path
-          d="M29 44.5C30.8 46.5 33.2 46.5 35 44.5"
-          stroke="white"
-          strokeWidth="2.3"
-          strokeLinecap="round"
-        />
-        <defs>
-          <linearGradient
-            id={gradId}
-            x1="10"
-            y1="24.5"
-            x2="54"
-            y2="54.5"
-            gradientUnits="userSpaceOnUse"
-          >
-            <stop stopColor={accentStart} />
-            <stop offset="1" stopColor={accentEnd} />
-          </linearGradient>
-        </defs>
-      </svg>
-    </motion.div>
+      <CuteAnimalArt
+        animal={animal}
+        mood="idle"
+        className="h-16 w-16 drop-shadow-sm"
+      />
+    </div>
   );
 }
 
@@ -161,12 +72,20 @@ export function AppLogo({ className = "h-9 w-9" }: { className?: string }) {
   );
 }
 
-const CHEERS = [
-  "Action! Let's roll.",
+const CAPY_CHEERS = [
+  "Stay chill, let's roll.",
   "Frame looks crisp.",
   "Don't forget audio!",
   "Golden hour ready.",
-  "Cinema magic mode.",
+  "Yuzu vibes on set.",
+];
+
+const CAT_CHEERS = [
+  "Purr-fect framing.",
+  "Lights, camera, nap!",
+  "Don't forget audio!",
+  "Golden hour ready.",
+  "Pawsitively rolling.",
 ];
 
 export function CuteSlateBuddy({
@@ -176,14 +95,17 @@ export function CuteSlateBuddy({
   progress?: number;
   compact?: boolean;
 }) {
-  const [clapping, setClapping] = useState(false);
+  const [animal, setAnimal] = useMascotAnimal();
+  const [happy, setHappy] = useState(false);
   const [cheerIdx, setCheerIdx] = useState(-1);
 
   const isWrap = progress >= 100;
+  const cheers = animal === "cat" ? CAT_CHEERS : CAPY_CHEERS;
+  const buddyName = animal === "cat" ? "Mochi" : "Capy";
 
   const statusLine =
     cheerIdx >= 0
-      ? CHEERS[cheerIdx]
+      ? cheers[cheerIdx % cheers.length]
       : isWrap
         ? "That's a wrap!"
         : progress >= 50
@@ -193,152 +115,80 @@ export function CuteSlateBuddy({
             : "Tap me for luck";
 
   const handleTap = () => {
-    setClapping(true);
-    setCheerIdx((prev) => (prev + 1) % CHEERS.length);
-    setTimeout(() => setClapping(false), 450);
+    setHappy(true);
+    setCheerIdx((prev) => (prev + 1) % cheers.length);
+    setTimeout(() => setHappy(false), 480);
+  };
+
+  const handleToggleAnimal = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    const next = animal === "capybara" ? "cat" : "capybara";
+    setAnimal(next);
+    setCheerIdx(-1);
+    setHappy(true);
+    setTimeout(() => setHappy(false), 420);
   };
 
   return (
-    <motion.button
-      type="button"
-      onClick={handleTap}
-      whileHover={{ y: -2, scale: 1.02 }}
-      whileTap={{ scale: 0.96 }}
+    <motion.div
+      whileHover={{ y: -2 }}
       transition={SPRING}
-      className={`group flex w-full items-center gap-3 rounded-[20px] bg-[var(--bg-subtle)] text-left transition-colors hover:bg-[var(--accent-soft)] ${
-        compact ? "px-3 py-2.5" : "px-3.5 py-3"
+      className={`group flex w-full items-center gap-2 rounded-[20px] bg-[var(--bg-subtle)] transition-colors hover:bg-[var(--accent-soft)] ${
+        compact ? "px-2.5 py-2" : "px-3 py-2.5"
       }`}
     >
-      {/* Animated Mini Clapperboard Buddy */}
-      <motion.div
-        animate={
-          clapping
-            ? { y: [0, -6, 0], rotate: [0, -5, 4, 0] }
-            : { y: [0, -2, 0] }
-        }
-        transition={
-          clapping
-            ? { duration: 0.42 }
-            : { duration: 3.2, repeat: Infinity, ease: "easeInOut" }
-        }
-        className="relative flex h-10 w-10 shrink-0 items-center justify-center"
+      <button
+        type="button"
+        onClick={handleTap}
+        className="flex min-w-0 flex-1 items-center gap-2.5 text-left active:scale-[0.98] transition-transform"
       >
-        <svg viewBox="0 0 44 44" fill="none" className="h-10 w-10">
-          {/* Clapperboard Hinged Top */}
-          <motion.g
-            style={{ originX: "10px", originY: "17px" }}
-            animate={{ rotate: clapping ? 0 : -14 }}
-            transition={{ type: "spring", stiffness: 460, damping: 20 }}
-          >
-            <rect
-              x="7"
-              y="10"
-              width="30"
-              height="6.5"
-              rx="3"
-              fill="currentColor"
-              className="text-[var(--text-primary)]"
-            />
-            {/* Diagonal white stripes */}
-            <path
-              d="M13 10.5L16.5 16M21 10.5L24.5 16M29 10.5L32.5 16"
-              stroke="white"
-              strokeWidth="2.2"
-              strokeLinecap="round"
-              strokeOpacity="0.85"
-            />
-          </motion.g>
-
-          {/* Rounded Frosted Body */}
-          <rect
-            x="7"
-            y="17"
-            width="30"
-            height="21"
-            rx="7"
-            className="fill-[#3B82F6] dark:fill-[#2563EB]"
-          />
-          {/* Top glossy highlight */}
-          <rect
-            x="10"
-            y="19"
-            width="24"
-            height="4"
-            rx="2"
-            fill="white"
-            fillOpacity="0.22"
-          />
-
-          {/* Cute Eyes */}
-          {isWrap || clapping ? (
-            <>
-              <path
-                d="M15.5 27.5C16.3 25.8 18.7 25.8 19.5 27.5"
-                stroke="white"
-                strokeWidth="2.2"
-                strokeLinecap="round"
+        <div className="relative flex h-11 w-11 shrink-0 items-center justify-center">
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.div
+              key={animal}
+              initial={{ scale: 0.8, opacity: 0, rotate: -6 }}
+              animate={{ scale: 1, opacity: 1, rotate: 0 }}
+              exit={{ scale: 0.8, opacity: 0, rotate: 6 }}
+              transition={{ duration: 0.18 }}
+              className="flex h-11 w-11 items-center justify-center"
+            >
+              <CuteAnimalArt
+                animal={animal}
+                mood={isWrap || happy ? "happy" : "idle"}
+                className="h-11 w-11"
               />
-              <path
-                d="M24.5 27.5C25.3 25.8 27.7 25.8 28.5 27.5"
-                stroke="white"
-                strokeWidth="2.2"
-                strokeLinecap="round"
-              />
-            </>
-          ) : (
-            <>
-              <motion.ellipse
-                cx="17.5"
-                cy="27"
-                rx="2"
-                ry="2.3"
-                fill="white"
-                animate={{ scaleY: [1, 1, 0.12, 1, 1] }}
-                transition={{
-                  duration: 4.2,
-                  repeat: Infinity,
-                  times: [0, 0.88, 0.92, 0.96, 1],
-                }}
-              />
-              <motion.ellipse
-                cx="26.5"
-                cy="27"
-                rx="2"
-                ry="2.3"
-                fill="white"
-                animate={{ scaleY: [1, 1, 0.12, 1, 1] }}
-                transition={{
-                  duration: 4.2,
-                  repeat: Infinity,
-                  times: [0, 0.88, 0.92, 0.96, 1],
-                }}
-              />
-            </>
-          )}
+            </motion.div>
+          </AnimatePresence>
+        </div>
 
-          {/* Soft Cheeks */}
-          <circle cx="13.5" cy="30" r="1.8" fill="#FBCFE8" fillOpacity="0.65" />
-          <circle cx="30.5" cy="30" r="1.8" fill="#FBCFE8" fillOpacity="0.65" />
+        <div className="min-w-0 flex-1">
+          <p className="text-[11.5px] font-semibold tracking-[-0.01em] text-[var(--text-primary)]">
+            {buddyName}
+          </p>
+          <p className="truncate text-[11px] text-[var(--text-secondary)] group-hover:text-[var(--accent)]">
+            {statusLine}
+          </p>
+        </div>
+      </button>
 
-          {/* Tiny Smile */}
-          <path
-            d="M20 31C21.2 32.3 22.8 32.3 24 31"
-            stroke="white"
-            strokeWidth="1.8"
-            strokeLinecap="round"
-          />
-        </svg>
-      </motion.div>
-
-      <div className="min-w-0 flex-1">
-        <p className="text-[11px] font-semibold tracking-[-0.01em] text-[var(--text-primary)]">
-          Clappy
-        </p>
-        <p className="truncate text-[11px] text-[var(--text-secondary)] group-hover:text-[var(--accent)]">
-          {statusLine}
-        </p>
-      </div>
-    </motion.button>
+      <button
+        type="button"
+        onClick={handleToggleAnimal}
+        title={
+          animal === "capybara"
+            ? "Switch buddy to Cat (Mochi)"
+            : "Switch buddy to Capybara (Capy)"
+        }
+        aria-label={
+          animal === "capybara"
+            ? "Switch mascot to Cat"
+            : "Switch mascot to Capybara"
+        }
+        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[var(--text-secondary)] opacity-70 transition-all hover:bg-[var(--bg-surface-solid)] hover:text-[var(--text-primary)] hover:opacity-100"
+      >
+        <Repeat className="h-3.5 w-3.5" />
+      </button>
+    </motion.div>
   );
 }
 

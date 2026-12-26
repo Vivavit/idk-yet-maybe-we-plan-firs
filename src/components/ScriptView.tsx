@@ -938,7 +938,8 @@ export function ScriptView({ project, readOnly, onChange }: Props) {
                         className="flex min-w-0 flex-1 flex-col items-start text-left"
                       >
                         <span className="font-mono text-[11px] font-medium tabular-nums opacity-65">
-                          {String(idx + 1).padStart(2, "0")} · {scene.timeOfDay}
+                          {String(idx + 1).padStart(2, "0")} · Day{" "}
+                          {scene.shootDay || 1} · {scene.timeOfDay}
                         </span>
                         <span className="mt-0.5 line-clamp-1 text-[14px] font-medium">
                           {scene.title || "Untitled Scene"}
@@ -1031,6 +1032,24 @@ export function ScriptView({ project, readOnly, onChange }: Props) {
                     />
                   </div>
 
+                  <select
+                    disabled={readOnly}
+                    aria-label="Shoot day"
+                    value={activeScene.shootDay || 1}
+                    onChange={(e) =>
+                      updateScene(activeScene.id, {
+                        shootDay: Math.max(1, Number(e.target.value) || 1),
+                      })
+                    }
+                    className="rounded-full bg-[var(--bg-subtle)] px-3.5 py-2 text-[12.5px] font-medium text-[var(--text-primary)] focus:outline-none"
+                  >
+                    {[1, 2, 3, 4, 5, 6, 7].map((day) => (
+                      <option key={day} value={day}>
+                        Day {day}
+                      </option>
+                    ))}
+                  </select>
+
                   <div className="flex flex-wrap items-center gap-1 rounded-full bg-[var(--bg-subtle)] p-1">
                     <Clock className="ml-2 mr-1 h-3.5 w-3.5 text-[var(--text-secondary)]" />
                     {TIMES_OF_DAY.map((tod) => {
@@ -1078,21 +1097,40 @@ export function ScriptView({ project, readOnly, onChange }: Props) {
                   />
                 </div>
 
-                {/* Director & Lighting Notes */}
-                <div className="mt-4">
-                  <label className="mb-2 block text-[11px] font-medium uppercase tracking-[0.12em] text-[var(--text-secondary)]">
-                    Director & Lighting Notes
-                  </label>
-                  <textarea
-                    disabled={readOnly}
-                    rows={3}
-                    value={activeScene.notes}
-                    onChange={(e) =>
-                      updateScene(activeScene.id, { notes: e.target.value })
-                    }
-                    placeholder="Lens notes, natural light timing, sound cues..."
-                    className="w-full resize-none rounded-[18px] bg-[var(--bg-subtle)] p-4 text-[14px] leading-relaxed text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-border)]"
-                  />
+                {/* Director & Lighting Notes + Continuity Notes */}
+                <div className="mt-4 grid gap-4 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-2 block text-[11px] font-medium uppercase tracking-[0.12em] text-[var(--text-secondary)]">
+                      Director & Lighting Notes
+                    </label>
+                    <textarea
+                      disabled={readOnly}
+                      rows={3}
+                      value={activeScene.notes}
+                      onChange={(e) =>
+                        updateScene(activeScene.id, { notes: e.target.value })
+                      }
+                      placeholder="Lens notes, natural light timing, sound cues..."
+                      className="w-full resize-none rounded-[18px] bg-[var(--bg-subtle)] p-4 text-[14px] leading-relaxed text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-border)]"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-2 block text-[11px] font-medium uppercase tracking-[0.12em] text-[var(--text-secondary)]">
+                      Continuity, Wardrobe & Props
+                    </label>
+                    <textarea
+                      disabled={readOnly}
+                      rows={3}
+                      value={activeScene.continuityNotes || ""}
+                      onChange={(e) =>
+                        updateScene(activeScene.id, {
+                          continuityNotes: e.target.value,
+                        })
+                      }
+                      placeholder="Jacket color, hair, coffee cup level, props on table..."
+                      className="w-full resize-none rounded-[18px] bg-[var(--bg-subtle)] p-4 text-[14px] leading-relaxed text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-border)]"
+                    />
+                  </div>
                 </div>
               </section>
             )}

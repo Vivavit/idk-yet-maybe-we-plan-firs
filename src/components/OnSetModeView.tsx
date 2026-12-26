@@ -14,6 +14,7 @@ import {
   ChevronDown,
   ChevronUp,
   Maximize2,
+  Download,
   X,
 } from "lucide-react";
 import { Project, Shot, TakeLog } from "@/lib/types";
@@ -86,18 +87,85 @@ export function OnSetModeView({ project, readOnly, onChange }: Props) {
     });
   };
 
+  const incrementRollClip = (raw: string): string => {
+    const clean = raw.trim().toUpperCase();
+    const match = clean.match(/^([A-Z]*)(\d+)$/);
+    if (!match) return clean || "A001";
+    const prefix = match[1] || "A";
+    const numStr = match[2];
+    const nextNum = String(Number(numStr) + 1).padStart(numStr.length, "0");
+    return `${prefix}${nextNum}`;
+  };
+
+  const exportTakesCsv = () => {
+    const escapeCsv = (val: string) => `"${val.replace(/"/g, '""')}"`;
+    const rows: string[] = [
+      [
+        "Scene",
+        "Shoot Day",
+        "Shot",
+        "Description",
+        "Size",
+        "Lens",
+        "Take",
+        "Circle Take",
+        "Roll / Clip",
+        "Notes",
+        "Timestamp",
+      ].join(","),
+    ];
+
+    for (const shot of project.shots) {
+      const scene = project.scenes.find((s) => s.id === shot.sceneId);
+      const takes = shot.takes || [];
+      for (const tk of takes) {
+        rows.push(
+          [
+            escapeCsv(scene?.title || "Scene"),
+            String(scene?.shootDay || 1),
+            escapeCsv(shot.shotNumber),
+            escapeCsv(shot.description || ""),
+            escapeCsv(shot.shotSize),
+            escapeCsv(shot.lens),
+            String(tk.takeNumber),
+            tk.isCircleTake ? "CIRCLE" : "",
+            escapeCsv(tk.rollClip),
+            escapeCsv(tk.notes || ""),
+            escapeCsv(tk.timestamp),
+          ].join(",")
+        );
+      }
+    }
+
+    const blob = new Blob([rows.join("\n")], {
+      type: "text/csv;charset=utf-8",
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    const slug = (project.title || "shoot")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "");
+    a.href = url;
+    a.download = `${slug || "shoot"}-takes-log.csv`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
   const handleQuickLogTake = (e: React.FormEvent, shot: Shot) => {
     e.preventDefault();
     if (readOnly) return;
     const nextTakeNum = (shot.takes?.length || 0) + 1;
+    const usedRoll = quickRoll.trim() || "A001";
     appendTakeToShot(shot.id, {
       id: generateId("tk"),
       takeNumber: nextTakeNum,
       isCircleTake: quickCircle,
-      rollClip: quickRoll.trim() || "A001",
+      rollClip: usedRoll,
       notes: quickNote.trim(),
       timestamp: new Date().toISOString(),
     });
+    setQuickRoll(incrementRollClip(usedRoll));
     setQuickNote("");
     setQuickCircle(false);
   };
@@ -170,6 +238,20 @@ export function OnSetModeView({ project, readOnly, onChange }: Props) {
             >
               <Clapperboard className="h-4 w-4" />
               Digital Slate
+            </button>
+            <button
+              type="button"
+              disabled={totalTakes === 0}
+              onClick={exportTakesCsv}
+              title={
+                totalTakes === 0
+                  ? "Log at least one take to export CSV"
+                  : "Download Circle Takes & Roll/Clip CSV for DaVinci Resolve / Premiere"
+              }
+              className="flex min-h-[44px] items-center gap-1.5 rounded-full bg-[var(--bg-subtle)] px-4 text-[13px] font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--accent-soft)] hover:text-[var(--accent)] disabled:opacity-40 whitespace-nowrap"
+            >
+              <Download className="h-4 w-4" />
+              Export Takes CSV
             </button>
             <button
               type="button"
@@ -285,6 +367,11 @@ export function OnSetModeView({ project, readOnly, onChange }: Props) {
                       </span>
                       <span>{shot.durationSec}s</span>
                     </div>
+                    {scene?.continuityNotes && (
+                      <p className="mt-2 text-[12px] text-amber-300/90">
+                        Continuity: {scene.continuityNotes}
+                      </p>
+                    )}
                   </div>
 
                   {/* Big 48x48 On-Set Filmed Checkbox */}

@@ -47,6 +47,13 @@ export interface BudgetItem {
   notes: string;
 }
 
+export interface ShotComment {
+  id: string;
+  author: string;
+  text: string;
+  createdAt: string;
+}
+
 export interface Scene {
   id: string;
   orderIndex: number;
@@ -55,6 +62,8 @@ export interface Scene {
   timeOfDay: TimeOfDay;
   scriptText: string;
   notes: string;
+  shootDay?: number;
+  continuityNotes?: string;
 }
 
 export interface Shot {
@@ -71,6 +80,7 @@ export interface Shot {
   storyboardUrl: string | null;
   isFilmed: boolean;
   takes?: TakeLog[];
+  comments?: ShotComment[];
 }
 
 export interface ReferenceItem {
@@ -90,6 +100,7 @@ export interface PrepItem {
   detail: string;
   timeSlot: string;
   isDone: boolean;
+  assignee?: string;
 }
 
 export type FolderColor =

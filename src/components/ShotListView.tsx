@@ -18,6 +18,8 @@ import {
   Sparkles,
   Loader2,
   AlertCircle,
+  MessageSquare,
+  Send,
   X,
 } from "lucide-react";
 import {
@@ -25,9 +27,11 @@ import {
   Project,
   Scene,
   Shot,
+  ShotComment,
   ShotSize,
 } from "@/lib/types";
 import { generateId } from "@/lib/db";
+import { loadFriendProfile } from "@/lib/profile";
 import { StoryboardCanvas } from "./StoryboardCanvas";
 import { AnimaticPlayerModal } from "./AnimaticPlayerModal";
 
@@ -85,6 +89,12 @@ export function ShotListView({ project, readOnly, onChange }: Props) {
   const [suggestionsByScene, setSuggestionsByScene] = useState<
     Record<string, SuggestedShot[]>
   >({});
+
+  // Shot Comments state
+  const [openCommentsShotId, setOpenCommentsShotId] = useState<string | null>(
+    null
+  );
+  const [commentDraft, setCommentDraft] = useState("");
 
   const visibleScenes =
     sceneFilter === "all"
@@ -169,6 +179,30 @@ export function ShotListView({ project, readOnly, onChange }: Props) {
       shots: project.shots
         .filter((s) => s.id !== shotId)
         .map((s, idx) => ({ ...s, orderIndex: idx })),
+    });
+  };
+
+  const addShotComment = (e: React.FormEvent, shot: Shot) => {
+    e.preventDefault();
+    const text = commentDraft.trim();
+    if (readOnly || !text) return;
+    const author = loadFriendProfile()?.name || "Crew";
+    const nextComment: ShotComment = {
+      id: generateId("cmt"),
+      author,
+      text,
+      createdAt: new Date().toISOString(),
+    };
+    updateShot(shot.id, {
+      comments: [...(shot.comments || []), nextComment],
+    });
+    setCommentDraft("");
+  };
+
+  const deleteShotComment = (shot: Shot, commentId: string) => {
+    if (readOnly) return;
+    updateShot(shot.id, {
+      comments: (shot.comments || []).filter((c) => c.id !== commentId),
     });
   };
 
@@ -739,7 +773,105 @@ export function ShotListView({ project, readOnly, onChange }: Props) {
                                 {circleCount > 0 && ` · ★ ${circleCount}`}
                               </span>
                             )}
+
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setOpenCommentsShotId(
+                                  openCommentsShotId === shot.id ? null : shot.id
+                                );
+                                setCommentDraft("");
+                              }}
+                              className={`flex items-center gap-1 rounded-full px-2.5 py-1 text-[11.5px] font-medium transition-colors ${
+                                openCommentsShotId === shot.id ||
+                                (shot.comments?.length || 0) > 0
+                                  ? "bg-[var(--accent-soft)] text-[var(--accent)]"
+                                  : "bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                              }`}
+                            >
+                              <MessageSquare className="h-3 w-3" />
+                              {(shot.comments?.length || 0) > 0
+                                ? `${shot.comments!.length} ${
+                                    shot.comments!.length === 1 ? "note" : "notes"
+                                  }`
+                                : "Note"}
+                            </button>
                           </div>
+
+                          {/* Inline Crew Comments Drawer */}
+                          <AnimatePresence initial={false}>
+                            {openCommentsShotId === shot.id && (
+                              <motion.div
+                                initial={{ opacity: 0, height: 0 }}
+                                animate={{ opacity: 1, height: "auto" }}
+                                exit={{ opacity: 0, height: 0 }}
+                                className="overflow-hidden"
+                              >
+                                <div className="mt-2 space-y-2 rounded-[16px] bg-[var(--bg-subtle)] p-3">
+                                  {(shot.comments || []).length === 0 ? (
+                                    <p className="text-[12px] text-[var(--text-secondary)]">
+                                      No crew notes on this shot yet.
+                                    </p>
+                                  ) : (
+                                    <div className="space-y-1.5">
+                                      {(shot.comments || []).map((c) => (
+                                        <div
+                                          key={c.id}
+                                          className="flex items-start justify-between gap-2 rounded-[12px] bg-[var(--bg-surface-solid)] px-3 py-2 text-[12px]"
+                                        >
+                                          <div className="min-w-0">
+                                            <span className="font-semibold text-[var(--text-primary)]">
+                                              {c.author}
+                                            </span>{" "}
+                                            <span className="text-[var(--text-secondary)]">
+                                              {c.text}
+                                            </span>
+                                          </div>
+                                          {!readOnly && (
+                                            <button
+                                              type="button"
+                                              onClick={() =>
+                                                deleteShotComment(shot, c.id)
+                                              }
+                                              aria-label="Delete note"
+                                              className="shrink-0 text-[var(--text-secondary)] hover:text-red-500"
+                                            >
+                                              <X className="h-3.5 w-3.5" />
+                                            </button>
+                                          )}
+                                        </div>
+                                      ))}
+                                    </div>
+                                  )}
+
+                                  {!readOnly && (
+                                    <form
+                                      onSubmit={(e) => addShotComment(e, shot)}
+                                      className="flex items-center gap-2 pt-1"
+                                    >
+                                      <input
+                                        type="text"
+                                        value={commentDraft}
+                                        onChange={(e) =>
+                                          setCommentDraft(e.target.value)
+                                        }
+                                        placeholder="Add feedback, lens reminder, or blocking note..."
+                                        className="flex-1 rounded-full bg-[var(--bg-surface-solid)] px-3 py-1.5 text-[12px] text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-border)]"
+                                      />
+                                      <button
+                                        type="submit"
+                                        disabled={!commentDraft.trim()}
+                                        className="flex h-7 items-center gap-1 rounded-full bg-[var(--accent)] px-3 text-[11.5px] font-medium text-white disabled:opacity-45"
+                                      >
+                                        <Send className="h-3 w-3" />
+                                        Post
+                                      </button>
+                                    </form>
+                                  )}
+                                </div>
+                              </motion.div>
+                            )}
+                          </AnimatePresence>
                         </div>
 
                         {/* Right Actions: Filmed Toggle, Duplicate & Delete */}
@@ -796,19 +928,37 @@ export function ShotListView({ project, readOnly, onChange }: Props) {
 
       {/* Storyboard Modal */}
       <AnimatePresence>
-        {editingStoryboardShot && (
-          <StoryboardCanvas
-            initialDataUrl={editingStoryboardShot.storyboardUrl}
-            shotLabel={`Shot ${editingStoryboardShot.shotNumber} — ${
-              editingStoryboardShot.description || "Untitled Shot"
-            }`}
-            onSave={(dataUrl) => {
-              updateShot(editingStoryboardShot.id, { storyboardUrl: dataUrl });
-              setEditingStoryboardShot(null);
-            }}
-            onClose={() => setEditingStoryboardShot(null)}
-          />
-        )}
+        {editingStoryboardShot && (() => {
+          const allIdx = project.shots.findIndex(
+            (s) => s.id === editingStoryboardShot.id
+          );
+          const prevShot = allIdx > 0 ? project.shots[allIdx - 1] : null;
+          const parentScene = project.scenes.find(
+            (sc) => sc.id === editingStoryboardShot.sceneId
+          );
+          return (
+            <StoryboardCanvas
+              initialDataUrl={editingStoryboardShot.storyboardUrl}
+              prevStoryboardUrl={prevShot?.storyboardUrl || null}
+              shotLabel={`Shot ${editingStoryboardShot.shotNumber} — ${
+                editingStoryboardShot.description || "Untitled Shot"
+              }`}
+              shotContext={{
+                description: editingStoryboardShot.description,
+                shotSize: editingStoryboardShot.shotSize,
+                movement: editingStoryboardShot.movement,
+                lens: editingStoryboardShot.lens,
+                location: parentScene?.location,
+                timeOfDay: parentScene?.timeOfDay,
+              }}
+              onSave={(dataUrl) => {
+                updateShot(editingStoryboardShot.id, { storyboardUrl: dataUrl });
+                setEditingStoryboardShot(null);
+              }}
+              onClose={() => setEditingStoryboardShot(null)}
+            />
+          );
+        })()}
       </AnimatePresence>
 
       {/* Storyboard Animatic Player Modal */}
