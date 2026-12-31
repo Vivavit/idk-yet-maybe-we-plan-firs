@@ -104,6 +104,115 @@ function PacketDocument({
             Call Sheet & Production Prep
           </h2>
 
+          {/* Structured Call Sheet Logistics Box */}
+          {project.callSheet &&
+            (project.callSheet.generalCallTime ||
+              project.callSheet.shootAddress ||
+              project.callSheet.weatherForecast ||
+              project.callSheet.parkingNotes ||
+              project.callSheet.nearestHospital ||
+              project.callSheet.safetyNotes) && (
+              <div className="print-avoid-break grid gap-3 rounded-lg border border-slate-300 bg-slate-50 p-3.5 text-[11.5px] sm:grid-cols-3">
+                {project.callSheet.generalCallTime && (
+                  <div>
+                    <p className="text-[9.5px] font-bold uppercase tracking-wider text-slate-500">
+                      General Crew Call
+                    </p>
+                    <p className="mt-0.5 font-mono text-[14px] font-bold tabular-nums text-slate-900">
+                      {project.callSheet.generalCallTime}
+                    </p>
+                  </div>
+                )}
+                {project.callSheet.shootAddress && (
+                  <div className="sm:col-span-2">
+                    <p className="text-[9.5px] font-bold uppercase tracking-wider text-slate-500">
+                      Shoot Address & Basecamp
+                    </p>
+                    <p className="mt-0.5 font-medium text-slate-900">
+                      {project.callSheet.shootAddress}
+                    </p>
+                  </div>
+                )}
+                {project.callSheet.weatherForecast && (
+                  <div>
+                    <p className="text-[9.5px] font-bold uppercase tracking-wider text-slate-500">
+                      Weather / Sun
+                    </p>
+                    <p className="mt-0.5 text-slate-800">
+                      {project.callSheet.weatherForecast}
+                    </p>
+                  </div>
+                )}
+                {project.callSheet.parkingNotes && (
+                  <div>
+                    <p className="text-[9.5px] font-bold uppercase tracking-wider text-slate-500">
+                      Parking & Load-In
+                    </p>
+                    <p className="mt-0.5 text-slate-800">
+                      {project.callSheet.parkingNotes}
+                    </p>
+                  </div>
+                )}
+                {project.callSheet.nearestHospital && (
+                  <div>
+                    <p className="text-[9.5px] font-bold uppercase tracking-wider text-slate-500">
+                      Nearest Hospital
+                    </p>
+                    <p className="mt-0.5 text-slate-800">
+                      {project.callSheet.nearestHospital}
+                    </p>
+                  </div>
+                )}
+                {project.callSheet.safetyNotes && (
+                  <div className="sm:col-span-3 border-t border-slate-200 pt-2">
+                    <p className="text-[9.5px] font-bold uppercase tracking-wider text-slate-500">
+                      Safety & Set Notes
+                    </p>
+                    <p className="mt-0.5 text-slate-800">
+                      {project.callSheet.safetyNotes}
+                    </p>
+                  </div>
+                )}
+              </div>
+            )}
+
+          {/* Cast & Crew Call Roster Table */}
+          {project.callSheet && project.callSheet.roster.length > 0 && (
+            <div className="print-avoid-break">
+              <h3 className="mb-2 text-[11px] font-bold uppercase tracking-[0.12em] text-slate-500">
+                Cast & Crew Call Roster
+              </h3>
+              <table className="w-full border-collapse text-[11.5px]">
+                <thead>
+                  <tr className="border-b border-slate-300 text-left text-[10px] uppercase tracking-wider text-slate-500">
+                    <th className="py-1.5 font-semibold">Name</th>
+                    <th className="py-1.5 font-semibold">Role</th>
+                    <th className="py-1.5 font-semibold">Dept</th>
+                    <th className="py-1.5 font-semibold">Call Time</th>
+                    <th className="py-1.5 text-right font-semibold">Contact</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {project.callSheet.roster.map((m) => (
+                    <tr key={m.id} className="border-b border-slate-200">
+                      <td className="py-1.5 font-semibold text-slate-900">
+                        {m.name}
+                      </td>
+                      <td className="py-1.5 text-slate-700">{m.role}</td>
+                      <td className="py-1.5 text-slate-600">{m.department}</td>
+                      <td className="py-1.5 font-mono font-semibold tabular-nums text-slate-900">
+                        {m.callTime || "—"}
+                      </td>
+                      <td className="py-1.5 text-right font-mono tabular-nums text-slate-600">
+                        {m.phone || "—"}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
           <div className="grid gap-6 sm:grid-cols-2">
             {/* Call Sheet Schedule */}
             <div className="print-avoid-break">
@@ -283,12 +392,28 @@ function PacketDocument({
             );
             return (
               <div key={scene.id} className="print-avoid-break">
-                <div className="mb-2 flex items-baseline justify-between bg-slate-100 px-3 py-1.5">
-                  <h3 className="text-[13px] font-bold text-slate-900">
-                    {String(sIdx + 1).padStart(2, "0")}. {scene.title}
-                  </h3>
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-2 bg-slate-100 px-3 py-1.5">
+                  <div className="flex items-center gap-2.5">
+                    <h3 className="text-[13px] font-bold text-slate-900">
+                      {String(sIdx + 1).padStart(2, "0")}. {scene.title}
+                    </h3>
+                    {scene.lookColors && scene.lookColors.length > 0 && (
+                      <span className="inline-flex items-center gap-1.5 text-[10px] text-slate-600">
+                        <span className="inline-flex h-2.5 w-14 overflow-hidden rounded-sm border border-slate-300">
+                          {scene.lookColors.map((hex) => (
+                            <span
+                              key={hex}
+                              className="flex-1"
+                              style={{ backgroundColor: hex }}
+                            />
+                          ))}
+                        </span>
+                        {scene.lookPreset && <span>{scene.lookPreset}</span>}
+                      </span>
+                    )}
+                  </div>
                   <span className="text-[11px] text-slate-600">
-                    {scene.location || "No location"} · {scene.timeOfDay}
+                    Day {scene.shootDay || 1} · {scene.location || "No location"} · {scene.timeOfDay}
                   </span>
                 </div>
 

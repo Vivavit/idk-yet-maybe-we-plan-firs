@@ -15,17 +15,43 @@ import {
   UserCheck,
   Pencil,
   X,
+  Phone,
+  ShieldAlert,
+  CloudSun,
+  Building2,
 } from "lucide-react";
 import {
   BudgetCategory,
   BudgetItem,
+  CallSheetInfo,
   PrepCategory,
   PrepItem,
   Project,
+  RosterDepartment,
+  RosterMember,
   TimeOfDay,
 } from "@/lib/types";
 import { generateId } from "@/lib/db";
 import { loadFriendProfile } from "@/lib/profile";
+
+const ROSTER_DEPARTMENTS: RosterDepartment[] = [
+  "Production",
+  "Camera",
+  "Lighting",
+  "Sound",
+  "Cast",
+  "Art",
+];
+
+const EMPTY_CALL_SHEET: CallSheetInfo = {
+  generalCallTime: "",
+  shootAddress: "",
+  parkingNotes: "",
+  nearestHospital: "",
+  weatherForecast: "",
+  safetyNotes: "",
+  roster: [],
+};
 
 type PrepSection = PrepCategory | "stripboard" | "budget";
 
@@ -112,8 +138,11 @@ export function ShootPrepView({ project, readOnly, onChange }: Props) {
   const [assignee, setAssignee] = useState("");
   const [assigneeFilter, setAssigneeFilter] = useState<string>("all");
 
-  // Stripboard extra empty days
+  // Stripboard extra empty days & delete confirmation
   const [extraDays, setExtraDays] = useState(0);
+  const [confirmingDeleteDay, setConfirmingDeleteDay] = useState<number | null>(
+    null
+  );
 
   // Checklist inline edit state
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -128,6 +157,53 @@ export function ShootPrepView({ project, readOnly, onChange }: Props) {
   const [bdgEst, setBdgEst] = useState("");
   const [bdgAct, setBdgAct] = useState("");
   const [bdgNotes, setBdgNotes] = useState("");
+
+  // Call Sheet Roster add state
+  const [rosterName, setRosterName] = useState("");
+  const [rosterRole, setRosterRole] = useState("");
+  const [rosterDept, setRosterDept] = useState<RosterDepartment>("Production");
+  const [rosterCallTime, setRosterCallTime] = useState("");
+  const [rosterPhone, setRosterPhone] = useState("");
+
+  const callSheet: CallSheetInfo = project.callSheet || EMPTY_CALL_SHEET;
+
+  const updateCallSheet = (patch: Partial<CallSheetInfo>) => {
+    if (readOnly) return;
+    onChange({
+      ...project,
+      callSheet: {
+        ...callSheet,
+        ...patch,
+      },
+    });
+  };
+
+  const addRosterMember = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (readOnly || !rosterName.trim()) return;
+    const member: RosterMember = {
+      id: generateId("rst"),
+      name: rosterName.trim(),
+      role: rosterRole.trim() || "Crew",
+      department: rosterDept,
+      callTime: rosterCallTime.trim() || callSheet.generalCallTime || "08:00",
+      phone: rosterPhone.trim(),
+    };
+    updateCallSheet({
+      roster: [...callSheet.roster, member],
+    });
+    setRosterName("");
+    setRosterRole("");
+    setRosterCallTime("");
+    setRosterPhone("");
+  };
+
+  const removeRosterMember = (id: string) => {
+    if (readOnly) return;
+    updateCallSheet({
+      roster: callSheet.roster.filter((m) => m.id !== id),
+    });
+  };
 
   const activeMeta = SECTIONS.find((s) => s.id === section)!;
 
@@ -181,11 +257,54 @@ export function ShootPrepView({ project, readOnly, onChange }: Props) {
 
   const setSceneShootDay = (sceneId: string, day: number) => {
     if (readOnly) return;
+    const updatedScenes = project.scenes.map((sc) =>
+      sc.id === sceneId ? { ...sc, shootDay: day } : sc
+    );
+    const nextMaxSceneDay = updatedScenes.reduce(
+      (max, sc) => Math.max(max, sc.shootDay || 1),
+      1
+    );
+    const targetTotalDays = Math.max(totalShootDays, nextMaxSceneDay);
+    setExtraDays(Math.max(0, targetTotalDays - nextMaxSceneDay));
+    setConfirmingDeleteDay(null);
     onChange({
       ...project,
-      scenes: project.scenes.map((sc) =>
-        sc.id === sceneId ? { ...sc, shootDay: day } : sc
-      ),
+      scenes: updatedScenes,
+    });
+  };
+
+  const deleteShootDay = (dayNum: number) => {
+    if (readOnly || totalShootDays <= 1) return;
+    const nextTotalDays = Math.max(1, totalShootDays - 1);
+
+    // If deleting a trailing empty extra day (e.g. Day 3 when scenes only go up to Day 2)
+    if (dayNum > maxSceneDay) {
+      setExtraDays(Math.max(0, nextTotalDays - maxSceneDay));
+      setConfirmingDeleteDay(null);
+      return;
+    }
+
+    // Reassign scenes on dayNum to adjacent day and shift later days down by 1
+    const updatedScenes = project.scenes.map((sc) => {
+      const currentDay = sc.shootDay || 1;
+      if (currentDay === dayNum) {
+        return { ...sc, shootDay: Math.max(1, dayNum - 1) };
+      }
+      if (currentDay > dayNum) {
+        return { ...sc, shootDay: currentDay - 1 };
+      }
+      return sc;
+    });
+
+    const nextMaxSceneDay = updatedScenes.reduce(
+      (max, sc) => Math.max(max, sc.shootDay || 1),
+      1
+    );
+    setExtraDays(Math.max(0, nextTotalDays - nextMaxSceneDay));
+    setConfirmingDeleteDay(null);
+    onChange({
+      ...project,
+      scenes: updatedScenes,
     });
   };
 
@@ -201,6 +320,7 @@ export function ShootPrepView({ project, readOnly, onChange }: Props) {
       return { ...sc, shootDay: locToDay.get(key)! };
     });
     setExtraDays(0);
+    setConfirmingDeleteDay(null);
     onChange({ ...project, scenes: updated });
   };
 
@@ -404,12 +524,262 @@ export function ShootPrepView({ project, readOnly, onChange }: Props) {
 
       {/* CHECKLIST VIEW (Gear, Call Sheet, Crew, Locations) */}
       {isChecklistSection ? (
-        <section className="surface-card rounded-[28px] p-6 sm:p-8">
+        <div className="space-y-6">
+          {/* Structured Production Call Sheet & Cast/Crew Roster (Call Sheet tab) */}
+          {section === "schedule" && (
+            <>
+              <section className="surface-card rounded-[28px] p-6 sm:p-8">
+                <div className="mb-5 flex flex-wrap items-baseline justify-between gap-2">
+                  <div>
+                    <p className="text-[11px] font-medium uppercase tracking-[0.12em] text-[var(--accent)]">
+                      Production Call Sheet · Page 1 of PDF Packet
+                    </p>
+                    <h3 className="mt-0.5 text-[18px] font-semibold tracking-[-0.015em]">
+                      Call Details, Logistics & Safety
+                    </h3>
+                  </div>
+                  <span className="font-mono text-[12px] tabular-nums text-[var(--text-secondary)]">
+                    Shoot Date: {project.shootDate || "TBD"}
+                  </span>
+                </div>
+
+                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                  <div>
+                    <label className="mb-1.5 flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-[0.1em] text-[var(--text-secondary)]">
+                      <CalendarClock className="h-3.5 w-3.5" />
+                      General Crew Call
+                    </label>
+                    <input
+                      type="text"
+                      disabled={readOnly}
+                      value={callSheet.generalCallTime}
+                      onChange={(e) =>
+                        updateCallSheet({ generalCallTime: e.target.value })
+                      }
+                      placeholder="e.g. 07:30 AM"
+                      className="w-full rounded-[14px] bg-[var(--bg-subtle)] px-3.5 py-2.5 font-mono text-[13.5px] tabular-nums text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-border)]"
+                    />
+                  </div>
+
+                  <div className="sm:col-span-2">
+                    <label className="mb-1.5 flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-[0.1em] text-[var(--text-secondary)]">
+                      <MapPin className="h-3.5 w-3.5" />
+                      Shoot Address & Basecamp
+                    </label>
+                    <input
+                      type="text"
+                      disabled={readOnly}
+                      value={callSheet.shootAddress}
+                      onChange={(e) =>
+                        updateCallSheet({ shootAddress: e.target.value })
+                      }
+                      placeholder="Street address, building entrance, room/floor..."
+                      className="w-full rounded-[14px] bg-[var(--bg-subtle)] px-3.5 py-2.5 text-[13.5px] text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-border)]"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="mb-1.5 flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-[0.1em] text-[var(--text-secondary)]">
+                      <CloudSun className="h-3.5 w-3.5" />
+                      Weather / Sunrise & Sunset
+                    </label>
+                    <input
+                      type="text"
+                      disabled={readOnly}
+                      value={callSheet.weatherForecast}
+                      onChange={(e) =>
+                        updateCallSheet({ weatherForecast: e.target.value })
+                      }
+                      placeholder="e.g. 24°C Clear · Sunset 18:15"
+                      className="w-full rounded-[14px] bg-[var(--bg-subtle)] px-3.5 py-2.5 text-[13.5px] text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-border)]"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="mb-1.5 flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-[0.1em] text-[var(--text-secondary)]">
+                      <Building2 className="h-3.5 w-3.5" />
+                      Parking & Load-In
+                    </label>
+                    <input
+                      type="text"
+                      disabled={readOnly}
+                      value={callSheet.parkingNotes}
+                      onChange={(e) =>
+                        updateCallSheet({ parkingNotes: e.target.value })
+                      }
+                      placeholder="Lot B free parking, freight elevator code..."
+                      className="w-full rounded-[14px] bg-[var(--bg-subtle)] px-3.5 py-2.5 text-[13.5px] text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-border)]"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="mb-1.5 flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-[0.1em] text-[var(--text-secondary)]">
+                      <ShieldAlert className="h-3.5 w-3.5" />
+                      Nearest Hospital / Urgent Care
+                    </label>
+                    <input
+                      type="text"
+                      disabled={readOnly}
+                      value={callSheet.nearestHospital}
+                      onChange={(e) =>
+                        updateCallSheet({ nearestHospital: e.target.value })
+                      }
+                      placeholder="Hospital name & address (5 min away)"
+                      className="w-full rounded-[14px] bg-[var(--bg-subtle)] px-3.5 py-2.5 text-[13.5px] text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-border)]"
+                    />
+                  </div>
+
+                  <div className="sm:col-span-2 lg:col-span-3">
+                    <label className="mb-1.5 block text-[11px] font-medium uppercase tracking-[0.1em] text-[var(--text-secondary)]">
+                      Safety, Wi-Fi & Set Rules
+                    </label>
+                    <input
+                      type="text"
+                      disabled={readOnly}
+                      value={callSheet.safetyNotes}
+                      onChange={(e) =>
+                        updateCallSheet({ safetyNotes: e.target.value })
+                      }
+                      placeholder="Quiet on set during audio, sandbag all C-stands, coffee & water at basecamp..."
+                      className="w-full rounded-[14px] bg-[var(--bg-subtle)] px-3.5 py-2.5 text-[13.5px] text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-border)]"
+                    />
+                  </div>
+                </div>
+              </section>
+
+              {/* Cast & Crew Call Roster */}
+              <section className="surface-card rounded-[28px] p-6 sm:p-8">
+                <div className="mb-4 flex items-baseline justify-between gap-2">
+                  <div>
+                    <h3 className="text-[16px] font-semibold tracking-[-0.015em]">
+                      Cast & Crew Roster
+                    </h3>
+                    <p className="text-[12px] text-[var(--text-secondary)]">
+                      Individual call times and phone contacts printed on your PDF Call Sheet.
+                    </p>
+                  </div>
+                  <span className="font-mono text-[12px] tabular-nums text-[var(--text-secondary)]">
+                    {callSheet.roster.length}{" "}
+                    {callSheet.roster.length === 1 ? "person" : "people"}
+                  </span>
+                </div>
+
+                {!readOnly && (
+                  <form
+                    onSubmit={addRosterMember}
+                    className="mb-5 grid gap-2 sm:grid-cols-2 lg:grid-cols-[1.2fr_1.1fr_120px_96px_1.1fr_auto]"
+                  >
+                    <input
+                      type="text"
+                      required
+                      value={rosterName}
+                      onChange={(e) => setRosterName(e.target.value)}
+                      placeholder="Name"
+                      className="rounded-full bg-[var(--bg-subtle)] px-3.5 py-2 text-[13px] text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-border)]"
+                    />
+                    <input
+                      type="text"
+                      value={rosterRole}
+                      onChange={(e) => setRosterRole(e.target.value)}
+                      placeholder="Role (DP, Lead Actor...)"
+                      className="rounded-full bg-[var(--bg-subtle)] px-3.5 py-2 text-[13px] text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-border)]"
+                    />
+                    <select
+                      value={rosterDept}
+                      onChange={(e) =>
+                        setRosterDept(e.target.value as RosterDepartment)
+                      }
+                      aria-label="Department"
+                      className="rounded-full bg-[var(--bg-subtle)] px-3 py-2 text-[12.5px] font-medium text-[var(--text-primary)] focus:outline-none"
+                    >
+                      {ROSTER_DEPARTMENTS.map((dept) => (
+                        <option key={dept} value={dept}>
+                          {dept}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="text"
+                      value={rosterCallTime}
+                      onChange={(e) => setRosterCallTime(e.target.value)}
+                      placeholder={callSheet.generalCallTime || "07:30"}
+                      className="rounded-full bg-[var(--bg-subtle)] px-3 py-2 font-mono text-[12.5px] tabular-nums text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-border)]"
+                    />
+                    <input
+                      type="text"
+                      value={rosterPhone}
+                      onChange={(e) => setRosterPhone(e.target.value)}
+                      placeholder="Phone / Handle"
+                      className="rounded-full bg-[var(--bg-subtle)] px-3.5 py-2 text-[13px] text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-border)]"
+                    />
+                    <button
+                      type="submit"
+                      className="flex h-9 items-center justify-center gap-1 rounded-full bg-[var(--anchor-bg)] px-4 text-[12.5px] font-medium text-[var(--anchor-text)] hover:opacity-90 whitespace-nowrap"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      Add
+                    </button>
+                  </form>
+                )}
+
+                {callSheet.roster.length === 0 ? (
+                  <div className="rounded-[18px] bg-[var(--bg-subtle)] px-4 py-6 text-center text-[12.5px] text-[var(--text-secondary)]">
+                    No cast or crew on the call roster yet. Add names, roles, call times, and contacts above.
+                  </div>
+                ) : (
+                  <div className="divide-y hairline-divider">
+                    {callSheet.roster.map((m) => (
+                      <div
+                        key={m.id}
+                        className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-1 last:pb-1"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-baseline gap-2">
+                            <span className="text-[14px] font-semibold text-[var(--text-primary)]">
+                              {m.name}
+                            </span>
+                            <span className="text-[12.5px] text-[var(--text-secondary)]">
+                              {m.role} · {m.department}
+                            </span>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-3 text-[12.5px]">
+                          <span className="font-mono font-semibold tabular-nums text-[var(--accent)]">
+                            {m.callTime || "—"}
+                          </span>
+                          {m.phone && (
+                            <span className="flex items-center gap-1 font-mono text-[12px] tabular-nums text-[var(--text-secondary)]">
+                              <Phone className="h-3 w-3" />
+                              {m.phone}
+                            </span>
+                          )}
+                          {!readOnly && (
+                            <button
+                              type="button"
+                              onClick={() => removeRosterMember(m.id)}
+                              aria-label={`Remove ${m.name}`}
+                              className="flex h-7 w-7 items-center justify-center rounded-full text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-red-500"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+            </>
+          )}
+
+          <section className="surface-card rounded-[28px] p-6 sm:p-8">
           {/* Progress Hairline */}
           <div className="mb-6">
             <div className="flex items-center justify-between text-[12px] text-[var(--text-secondary)]">
               <span className="font-medium uppercase tracking-[0.12em]">
-                {activeMeta.label} Checklist
+                {section === "schedule"
+                  ? "Shoot Day Timeline"
+                  : `${activeMeta.label} Checklist`}
               </span>
               <span className="font-mono tabular-nums">{pct}%</span>
             </div>
@@ -650,6 +1020,7 @@ export function ShootPrepView({ project, readOnly, onChange }: Props) {
             </div>
           )}
         </section>
+        </div>
       ) : section === "stripboard" ? (
         /* MULTI-DAY STRIPBOARD SCHEDULE VIEW */
         <div className="space-y-5">
@@ -704,7 +1075,7 @@ export function ShootPrepView({ project, readOnly, onChange }: Props) {
                   key={dayNum}
                   className="surface-card rounded-[26px] p-5 sm:p-6"
                 >
-                  <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2">
+                  <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <h4 className="text-[16px] font-semibold tracking-[-0.01em]">
                         Shoot Day {dayNum}
@@ -715,13 +1086,53 @@ export function ShootPrepView({ project, readOnly, onChange }: Props) {
                           : "No locations assigned"}
                       </p>
                     </div>
-                    <span className="font-mono text-[12px] tabular-nums text-[var(--text-secondary)]">
-                      {dayScenes.length}{" "}
-                      {dayScenes.length === 1 ? "scene" : "scenes"} ·{" "}
-                      {dayShots.length}{" "}
-                      {dayShots.length === 1 ? "shot" : "shots"} · ~
-                      {dayDuration}s footage
-                    </span>
+                    <div className="flex items-center gap-2.5">
+                      <span className="font-mono text-[12px] tabular-nums text-[var(--text-secondary)]">
+                        {dayScenes.length}{" "}
+                        {dayScenes.length === 1 ? "scene" : "scenes"} ·{" "}
+                        {dayShots.length}{" "}
+                        {dayShots.length === 1 ? "shot" : "shots"} · ~
+                        {dayDuration}s footage
+                      </span>
+                      {!readOnly && totalShootDays > 1 && (
+                        confirmingDeleteDay === dayNum ? (
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => deleteShootDay(dayNum)}
+                              className="rounded-full bg-red-600 px-3 py-1 text-[11.5px] font-medium text-white transition-opacity hover:opacity-90 whitespace-nowrap"
+                            >
+                              Move to Day {Math.max(1, dayNum - 1)} & Delete
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmingDeleteDay(null)}
+                              aria-label="Cancel delete shoot day"
+                              className="flex h-7 w-7 items-center justify-center rounded-full bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                            >
+                              <X className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (dayScenes.length === 0) {
+                                deleteShootDay(dayNum);
+                              } else {
+                                setConfirmingDeleteDay(dayNum);
+                              }
+                            }}
+                            title={`Delete Shoot Day ${dayNum}`}
+                            aria-label={`Delete Shoot Day ${dayNum}`}
+                            className="flex h-8 items-center gap-1 rounded-full bg-[var(--bg-subtle)] px-2.5 text-[11.5px] font-medium text-[var(--text-secondary)] transition-colors hover:bg-red-500/12 hover:text-red-600 dark:hover:text-red-400 whitespace-nowrap"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            Delete
+                          </button>
+                        )
+                      )}
+                    </div>
                   </div>
 
                   {dayScenes.length === 0 ? (

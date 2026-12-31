@@ -12,9 +12,16 @@ export type StampId =
   | "tree"
   | "table-coffee"
   | "car"
-  | "window";
+  | "window"
+  | "fp-camera"
+  | "fp-actor"
+  | "fp-keylight"
+  | "fp-rimlight"
+  | "fp-axis"
+  | "fp-window"
+  | "fp-dolly";
 
-export type StampCategory = "animals" | "people" | "props";
+export type StampCategory = "animals" | "people" | "props" | "floorplan";
 
 export interface StampTemplate {
   id: StampId;
@@ -35,6 +42,8 @@ export interface PlacedStamp {
   /** Scale multiplier where 1 = ~140px tall */
   scale: number;
   flipX: boolean;
+  /** Clockwise rotation in degrees (great for floor plan cameras & lights) */
+  rotation?: number;
   color: string;
 }
 
@@ -156,6 +165,57 @@ export const STAMP_TEMPLATES: StampTemplate[] = [
     previewPath:
       '<rect x="18" y="16" width="64" height="68" rx="4" fill="#DBEAFE" fill-opacity="0.55" stroke="#18181B" stroke-width="3.4"/><path d="M50 16 V84 M18 50 H82" stroke="#18181B" stroke-width="3"/>',
   },
+
+  // Overhead Lighting & Camera Floor Plan Templates
+  {
+    id: "fp-camera",
+    label: "Camera + FOV",
+    category: "floorplan",
+    defaultScale: 1.15,
+    previewPath: "",
+  },
+  {
+    id: "fp-actor",
+    label: "Actor (Top)",
+    category: "floorplan",
+    defaultScale: 0.95,
+    previewPath: "",
+  },
+  {
+    id: "fp-keylight",
+    label: "Key Softbox",
+    category: "floorplan",
+    defaultScale: 1.1,
+    previewPath: "",
+  },
+  {
+    id: "fp-rimlight",
+    label: "Rim / Fill Light",
+    category: "floorplan",
+    defaultScale: 1.0,
+    previewPath: "",
+  },
+  {
+    id: "fp-axis",
+    label: "180° Line",
+    category: "floorplan",
+    defaultScale: 1.65,
+    previewPath: "",
+  },
+  {
+    id: "fp-window",
+    label: "Daylight Window",
+    category: "floorplan",
+    defaultScale: 1.25,
+    previewPath: "",
+  },
+  {
+    id: "fp-dolly",
+    label: "Dolly Track",
+    category: "floorplan",
+    defaultScale: 1.4,
+    previewPath: "",
+  },
 ];
 
 export const VALID_STAMP_IDS: StampId[] = STAMP_TEMPLATES.map((t) => t.id);
@@ -184,14 +244,20 @@ function drawRoundedRectPath(
  */
 export function drawStampOnCanvas(
   ctx: CanvasRenderingContext2D,
-  stamp: Pick<PlacedStamp, "stampId" | "x" | "y" | "scale" | "flipX" | "color">
+  stamp: Pick<
+    PlacedStamp,
+    "stampId" | "x" | "y" | "scale" | "flipX" | "rotation" | "color"
+  >
 ): void {
-  const { stampId, x, y, scale, flipX, color } = stamp;
+  const { stampId, x, y, scale, flipX, rotation = 0, color } = stamp;
   const s = Math.max(0.35, Math.min(3.2, scale)) * 1.4;
   const ink = color || "#18181B";
 
   ctx.save();
   ctx.translate(x, y);
+  if (rotation) {
+    ctx.rotate((rotation * Math.PI) / 180);
+  }
   ctx.scale(flipX ? -s : s, s);
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
@@ -807,6 +873,229 @@ export function drawStampOnCanvas(
       ctx.moveTo(-32, 0);
       ctx.lineTo(32, 0);
       ctx.stroke();
+      break;
+    }
+
+    // --- OVERHEAD FLOOR PLAN TEMPLATES ---
+    case "fp-camera": {
+      // Field-of-view cone pointing up (-Y)
+      ctx.fillStyle = "rgba(37, 99, 235, 0.14)";
+      ctx.strokeStyle = "rgba(37, 99, 235, 0.55)";
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.moveTo(-8, -10);
+      ctx.lineTo(-34, -44);
+      ctx.lineTo(34, -44);
+      ctx.lineTo(8, -10);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Matte box / lens
+      ctx.fillStyle = "#3F3F46";
+      ctx.strokeStyle = "#18181B";
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(-9, -6);
+      ctx.lineTo(-13, -16);
+      ctx.lineTo(13, -16);
+      ctx.lineTo(9, -6);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Top-down camera body
+      ctx.fillStyle = "#18181B";
+      drawRoundedRectPath(ctx, -14, -6, 28, 28, 5);
+      ctx.fill();
+      ctx.stroke();
+
+      // Label "CAM"
+      ctx.fillStyle = "#FFFFFF";
+      ctx.font = "700 8px ui-monospace, SFMono-Regular, Menlo, monospace";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText("CAM", 0, 8);
+      break;
+    }
+
+    case "fp-actor": {
+      // Top-down shoulders oval
+      ctx.fillStyle = "#E4E4E7";
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.ellipse(0, 4, 24, 12, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Nose / facing indicator pointing up (-Y)
+      ctx.fillStyle = "#2563EB";
+      ctx.beginPath();
+      ctx.moveTo(0, -21);
+      ctx.lineTo(-5, -12);
+      ctx.lineTo(5, -12);
+      ctx.closePath();
+      ctx.fill();
+
+      // Head circle
+      ctx.fillStyle = "#FAFAF8";
+      ctx.beginPath();
+      ctx.arc(0, -2, 12, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      break;
+    }
+
+    case "fp-keylight": {
+      // Warm softbox light cone pointing up (-Y)
+      ctx.fillStyle = "rgba(245, 158, 11, 0.2)";
+      ctx.strokeStyle = "rgba(217, 119, 6, 0.5)";
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(-20, -4);
+      ctx.lineTo(-36, -42);
+      ctx.lineTo(36, -42);
+      ctx.lineTo(20, -4);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Softbox housing
+      ctx.fillStyle = "#FDE68A";
+      ctx.strokeStyle = "#B45309";
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.moveTo(-22, -4);
+      ctx.lineTo(22, -4);
+      ctx.lineTo(10, 14);
+      ctx.lineTo(-10, 14);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Stand dot
+      ctx.fillStyle = "#78350F";
+      ctx.beginPath();
+      ctx.arc(0, 20, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+
+    case "fp-rimlight": {
+      // Cool accent / rim beam pointing up (-Y)
+      ctx.fillStyle = "rgba(56, 189, 248, 0.2)";
+      ctx.strokeStyle = "rgba(2, 132, 199, 0.55)";
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(-10, -8);
+      ctx.lineTo(-24, -42);
+      ctx.lineTo(24, -42);
+      ctx.lineTo(10, -8);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Fresnel lamp head + barn doors
+      ctx.fillStyle = "#E0F2FE";
+      ctx.strokeStyle = "#0369A1";
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.arc(0, 4, 12, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(-11, -5);
+      ctx.lineTo(-17, -14);
+      ctx.moveTo(11, -5);
+      ctx.lineTo(17, -14);
+      ctx.stroke();
+      break;
+    }
+
+    case "fp-axis": {
+      // 180-degree rule dashed red line
+      ctx.strokeStyle = "#DC2626";
+      ctx.lineWidth = 2.4;
+      ctx.setLineDash([7, 5]);
+      ctx.beginPath();
+      ctx.moveTo(-42, 0);
+      ctx.lineTo(42, 0);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Endpoints
+      ctx.fillStyle = "#DC2626";
+      ctx.beginPath();
+      ctx.arc(-42, 0, 3.5, 0, Math.PI * 2);
+      ctx.arc(42, 0, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Badge label
+      ctx.fillStyle = "#FEF2F2";
+      ctx.strokeStyle = "#DC2626";
+      ctx.lineWidth = 1.5;
+      drawRoundedRectPath(ctx, -18, -10, 36, 18, 6);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = "#DC2626";
+      ctx.font = "700 9px ui-monospace, SFMono-Regular, Menlo, monospace";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText("180°", 0, -0.5);
+      break;
+    }
+
+    case "fp-window": {
+      // Architectural wall + glass pane
+      ctx.fillStyle = "#3F3F46";
+      drawRoundedRectPath(ctx, -40, -5, 12, 10, 2);
+      ctx.fill();
+      drawRoundedRectPath(ctx, 28, -5, 12, 10, 2);
+      ctx.fill();
+
+      ctx.fillStyle = "#BAE6FD";
+      ctx.strokeStyle = "#0284C7";
+      ctx.lineWidth = 2.2;
+      drawRoundedRectPath(ctx, -28, -4, 56, 8, 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Daylight entry arrows pointing down (+Y)
+      ctx.strokeStyle = "#0284C7";
+      ctx.lineWidth = 2;
+      for (const ax of [-14, 0, 14]) {
+        ctx.beginPath();
+        ctx.moveTo(ax, 8);
+        ctx.lineTo(ax, 24);
+        ctx.lineTo(ax - 3.5, 19);
+        ctx.moveTo(ax, 24);
+        ctx.lineTo(ax + 3.5, 19);
+        ctx.stroke();
+      }
+      break;
+    }
+
+    case "fp-dolly": {
+      // Parallel rails
+      ctx.strokeStyle = "#52525B";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(-40, -10);
+      ctx.lineTo(40, -10);
+      ctx.moveTo(-40, 10);
+      ctx.lineTo(40, 10);
+      ctx.stroke();
+
+      // Cross sleepers
+      ctx.lineWidth = 2;
+      for (let rx = -34; rx <= 34; rx += 13.6) {
+        ctx.beginPath();
+        ctx.moveTo(rx, -12);
+        ctx.lineTo(rx, 12);
+        ctx.stroke();
+      }
       break;
     }
   }

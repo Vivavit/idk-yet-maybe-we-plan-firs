@@ -25,6 +25,9 @@ import {
   ClipboardCheck,
   Wallet,
   Clapperboard,
+  Link2,
+  ExternalLink,
+  Camera,
 } from "lucide-react";
 import {
   BudgetCategory,
@@ -36,6 +39,7 @@ import {
   Project,
   ReferenceItem,
   Scene,
+  SceneReferenceLink,
   Shot,
   ShotSize,
   TimeOfDay,
@@ -45,6 +49,73 @@ import { parseScriptHeadingsOffline } from "@/lib/scriptParser";
 
 const TIMES_OF_DAY: TimeOfDay[] = ["Day", "Golden Hour", "Night", "Indoor"];
 const SPRING = { type: "spring" as const, stiffness: 380, damping: 32 };
+
+const FILM_LOOK_PRESETS: { name: string; colors: string[] }[] = [
+  {
+    name: "Kodak 2383 Warm",
+    colors: ["#E6A556", "#F4E6D4", "#A44E34", "#3B4A3E", "#191512"],
+  },
+  {
+    name: "Teal & Orange",
+    colors: ["#F09242", "#2C8FA3", "#1A4A5A", "#D7C9B8", "#0E161E"],
+  },
+  {
+    name: "Neon Night",
+    colors: ["#F43F5E", "#38BDF8", "#A855F7", "#1E1B4B", "#090B14"],
+  },
+  {
+    name: "Natural Doc",
+    colors: ["#D8D2C5", "#8B9588", "#5E6B73", "#3B3E3F", "#1B1D1F"],
+  },
+  {
+    name: "Noir Mono",
+    colors: ["#F5F5F4", "#A8A29E", "#57534E", "#292524", "#0C0A09"],
+  },
+  {
+    name: "Pastel Indie",
+    colors: ["#F6B8A8", "#F9E2B6", "#A7D7C5", "#9BB7D4", "#3E3A4B"],
+  },
+];
+
+function isSafeHttpUrl(raw: string): boolean {
+  try {
+    const u = new URL(raw);
+    return u.protocol === "https:" || u.protocol === "http:";
+  } catch {
+    return false;
+  }
+}
+
+function inferShotSizeFromText(text: string): ShotSize {
+  const lower = text.toLowerCase();
+  if (/\b(extreme\s+close|close-?up|ecu|mcu|cu\b)/.test(lower)) return "Close-Up";
+  if (/\b(wide|establishing|master\s+shot|ws\b|ews\b)/.test(lower)) return "Wide";
+  if (/\b(pov|point\s+of\s+view)\b/.test(lower)) return "POV";
+  if (/\b(over-?the-?shoulder|over-?shoulder|ots)\b/.test(lower)) {
+    return "Over-Shoulder";
+  }
+  if (/\b(detail|insert|macro)\b/.test(lower)) return "Detail";
+  return "Medium";
+}
+
+function extractSelectionOrCurrentLine(
+  el: HTMLTextAreaElement | null,
+  fallbackText: string
+): string {
+  if (!el) return fallbackText.trim();
+  const value = el.value || "";
+  const start = el.selectionStart ?? 0;
+  const end = el.selectionEnd ?? 0;
+  if (end > start) {
+    return value.slice(start, end).replace(/\s+/g, " ").trim();
+  }
+  // Grab the line under the cursor
+  const lineStart = value.lastIndexOf("\n", Math.max(0, start - 1)) + 1;
+  const nextNewline = value.indexOf("\n", start);
+  const lineEnd = nextNewline === -1 ? value.length : nextNewline;
+  const line = value.slice(lineStart, lineEnd).trim();
+  return line || fallbackText.trim();
+}
 
 type ScriptLayoutMode = "split" | "full" | "scenes";
 
@@ -136,7 +207,14 @@ export function ScriptView({ project, readOnly, onChange }: Props) {
     project.fullScript || ""
   );
   const fullScriptFocusedRef = useRef(false);
+  const fullScriptTextareaRef = useRef<HTMLTextAreaElement>(null);
+  const sceneScriptTextareaRef = useRef<HTMLTextAreaElement>(null);
   const flushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Scene Look reference link inputs
+  const [refLinkUrl, setRefLinkUrl] = useState("");
+  const [refLinkLabel, setRefLinkLabel] = useState("");
+  const [refLinkError, setRefLinkError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!fullScriptFocusedRef.current) {
@@ -262,6 +340,106 @@ export function ScriptView({ project, readOnly, onChange }: Props) {
       .join("\n\n---\n\n");
     setDraftFullScript(compiled);
     updateProjectMeta({ fullScript: compiled });
+  };
+
+  const createShotFromScriptLine = (
+    source: "full" | "scene",
+    targetSceneId?: string
+  ) => {
+    if (readOnly) return;
+    const scene =
+      project.scenes.find((s) => s.id === (targetSceneId || activeScene?.id)) ||
+      project.scenes[0];
+    if (!scene) return;
+
+    const el =
+      source === "full"
+        ? fullScriptTextareaRef.current
+        : sceneScriptTextareaRef.current;
+    const rawLine = extractSelectionOrCurrentLine(
+      el,
+      source === "scene" ? scene.title : ""
+    );
+    const cleaned = rawLine.replace(/^[-•*]\s*/, "").slice(0, 180).trim();
+    if (!cleaned) {
+      setAiError(
+        "Highlight a line or place your cursor on a beat in the script to turn it into a shot."
+      );
+      return;
+    }
+
+    const sceneIndex =
+      project.scenes.findIndex((s) => s.id === scene.id) + 1;
+    const existingInScene = project.shots.filter(
+      (sh) => sh.sceneId === scene.id
+    ).length;
+    const letter = String.fromCharCode(65 + (existingInScene % 26));
+    const shotNumber = `${Math.max(1, sceneIndex)}${letter}`;
+
+    const newShot: Shot = {
+      id: generateId("sht"),
+      sceneId: scene.id,
+      orderIndex: project.shots.length,
+      shotNumber,
+      description: cleaned,
+      shotSize: inferShotSizeFromText(cleaned),
+      movement: "Tripod",
+      lens: "35mm",
+      cameraSettings: project.cameraProfile || "4K 24p · 1/50",
+      durationSec: 4,
+      storyboardUrl: null,
+      isFilmed: false,
+      takes: [],
+    };
+
+    setAiError(null);
+    onChange({
+      ...project,
+      shots: [...project.shots, newShot],
+    });
+    setAiSuccess(
+      `Created Shot ${shotNumber} (${newShot.shotSize}) in Shots & Boards: "${cleaned.slice(0, 64)}${cleaned.length > 64 ? "…" : ""}"`
+    );
+  };
+
+  const addSceneReferenceLink = (e: React.FormEvent, scene: Scene) => {
+    e.preventDefault();
+    if (readOnly) return;
+    const trimmedUrl = refLinkUrl.trim();
+    if (!trimmedUrl) return;
+    const normalized = /^https?:\/\//i.test(trimmedUrl)
+      ? trimmedUrl
+      : `https://${trimmedUrl}`;
+    if (!isSafeHttpUrl(normalized)) {
+      setRefLinkError("Enter a valid https:// link (ShotDeck, YouTube, Vimeo, etc.)");
+      return;
+    }
+    let fallbackLabel = normalized;
+    try {
+      fallbackLabel = new URL(normalized).hostname.replace(/^www\./, "");
+    } catch {
+      fallbackLabel = "Reference Link";
+    }
+    const nextLink: SceneReferenceLink = {
+      id: generateId("lnk"),
+      label: refLinkLabel.trim() || fallbackLabel,
+      url: normalized,
+    };
+    updateScene(scene.id, {
+      referenceLinks: [...(scene.referenceLinks || []), nextLink],
+    });
+    setRefLinkUrl("");
+    setRefLinkLabel("");
+    setRefLinkError(null);
+  };
+
+  const removeSceneReferenceLink = (scene: Scene, linkId: string) => {
+    if (readOnly) return;
+    updateScene(scene.id, {
+      referenceLinks: (scene.referenceLinks || []).filter(
+        (l) => l.id !== linkId
+      ),
+    });
   };
 
   const handleOfflineHeadingSplit = () => {
@@ -803,6 +981,15 @@ export function ScriptView({ project, readOnly, onChange }: Props) {
                   </button>
                   <button
                     type="button"
+                    onClick={() => createShotFromScriptLine("full")}
+                    title="Turn highlighted text (or current line) into a new Shot card"
+                    className="flex items-center gap-1.5 rounded-full bg-[var(--bg-subtle)] px-3 py-1.5 text-[12px] font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--accent-soft)] hover:text-[var(--accent)] whitespace-nowrap"
+                  >
+                    <Camera className="h-3.5 w-3.5" />
+                    + Shot from Line
+                  </button>
+                  <button
+                    type="button"
                     onClick={handleOfflineHeadingSplit}
                     title="Offline: split script into scenes by [SCENE] or INT./EXT. headings"
                     className="flex items-center gap-1.5 rounded-full bg-[var(--bg-subtle)] px-3 py-1.5 text-[12px] font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--accent-soft)] hover:text-[var(--accent)] whitespace-nowrap"
@@ -824,6 +1011,7 @@ export function ScriptView({ project, readOnly, onChange }: Props) {
             </div>
 
             <textarea
+              ref={fullScriptTextareaRef}
               disabled={readOnly}
               rows={layoutMode === "full" ? 20 : 18}
               value={draftFullScript}
@@ -832,7 +1020,7 @@ export function ScriptView({ project, readOnly, onChange }: Props) {
               }}
               onBlur={handleFullScriptBlur}
               onChange={(e) => handleFullScriptInput(e.target.value)}
-              placeholder="Write or paste your full script here — then click Auto-Plan Shoot to fill scenes, shots, moodboard palette, shoot prep, and starter budget..."
+              placeholder="Write or paste your full script here — highlight any beat and click + Shot from Line, or click Auto-Plan Shoot..."
               className="w-full flex-1 resize-y rounded-[20px] bg-[var(--bg-subtle)] p-5 font-mono text-[14px] leading-[1.75] text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-border)]"
             />
           </section>
@@ -1079,11 +1267,27 @@ export function ScriptView({ project, readOnly, onChange }: Props) {
 
                 {/* Scene Script Beat */}
                 <div>
-                  <label className="mb-2 flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-[0.12em] text-[var(--text-secondary)]">
-                    <FileText className="h-3.5 w-3.5" />
-                    Scene Beats, Voiceover & Dialogue
-                  </label>
+                  <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                    <label className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-[0.12em] text-[var(--text-secondary)]">
+                      <FileText className="h-3.5 w-3.5" />
+                      Scene Beats, Voiceover & Dialogue
+                    </label>
+                    {!readOnly && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          createShotFromScriptLine("scene", activeScene.id)
+                        }
+                        title="Highlight any beat or place cursor on a line to create a linked Shot card"
+                        className="flex items-center gap-1.5 rounded-full bg-[var(--accent-soft)] px-3 py-1 text-[11.5px] font-medium text-[var(--accent)] transition-opacity hover:opacity-85 whitespace-nowrap"
+                      >
+                        <Camera className="h-3 w-3" />
+                        Turn Selection into Shot
+                      </button>
+                    )}
+                  </div>
                   <textarea
+                    ref={sceneScriptTextareaRef}
                     disabled={readOnly}
                     rows={7}
                     value={activeScene.scriptText}
@@ -1092,7 +1296,7 @@ export function ScriptView({ project, readOnly, onChange }: Props) {
                         scriptText: e.target.value,
                       })
                     }
-                    placeholder="Dialogue, voiceover lines, or action for this scene..."
+                    placeholder="Dialogue, voiceover lines, or action for this scene... Highlight any line and click 'Turn Selection into Shot'."
                     className="w-full resize-y rounded-[18px] bg-[var(--bg-subtle)] p-4 text-[14px] leading-relaxed text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-border)]"
                   />
                 </div>
@@ -1130,6 +1334,137 @@ export function ScriptView({ project, readOnly, onChange }: Props) {
                       placeholder="Jacket color, hair, coffee cup level, props on table..."
                       className="w-full resize-none rounded-[18px] bg-[var(--bg-subtle)] p-4 text-[14px] leading-relaxed text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-border)]"
                     />
+                  </div>
+                </div>
+
+                {/* Lightweight Scene Look Card (Film Palette + Reference Links, Zero Image Bloat) */}
+                <div className="mt-5 border-t hairline-divider pt-5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-[0.12em] text-[var(--text-secondary)]">
+                      <Palette className="h-3.5 w-3.5 text-[var(--accent)]" />
+                      Scene Look Palette & References
+                    </span>
+                    {activeScene.lookPreset && (
+                      <span className="text-[12px] font-medium text-[var(--text-primary)]">
+                        {activeScene.lookPreset}
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Film Stock Color Grade Presets */}
+                  <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
+                    {FILM_LOOK_PRESETS.map((preset) => {
+                      const active = activeScene.lookPreset === preset.name;
+                      return (
+                        <button
+                          key={preset.name}
+                          type="button"
+                          disabled={readOnly}
+                          onClick={() =>
+                            updateScene(activeScene.id, {
+                              lookPreset: active ? undefined : preset.name,
+                              lookColors: active ? undefined : preset.colors,
+                            })
+                          }
+                          className={`flex flex-col gap-1.5 rounded-[14px] p-2.5 text-left transition-all ${
+                            active
+                              ? "bg-[var(--accent-soft)] ring-1 ring-[var(--accent-border)]"
+                              : "bg-[var(--bg-subtle)] hover:bg-[var(--accent-soft)]/50"
+                          }`}
+                        >
+                          <div className="flex h-3.5 w-full overflow-hidden rounded-full">
+                            {preset.colors.map((hex) => (
+                              <span
+                                key={hex}
+                                className="flex-1"
+                                style={{ backgroundColor: hex }}
+                              />
+                            ))}
+                          </div>
+                          <span className="truncate text-[11.5px] font-medium text-[var(--text-primary)]">
+                            {preset.name}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Clickable Reference Links (ShotDeck / YouTube / Vimeo / Pinterest) */}
+                  <div className="mt-4">
+                    {(activeScene.referenceLinks || []).length > 0 && (
+                      <div className="mb-2.5 flex flex-wrap gap-2">
+                        {(activeScene.referenceLinks || []).map((lnk) => (
+                          <div
+                            key={lnk.id}
+                            className="inline-flex items-center gap-1.5 rounded-full bg-[var(--bg-subtle)] py-1 pl-3 pr-2 text-[12px]"
+                          >
+                            <a
+                              href={lnk.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="flex items-center gap-1 font-medium text-[var(--accent)] hover:underline"
+                            >
+                              <ExternalLink className="h-3 w-3 shrink-0" />
+                              <span className="max-w-[180px] truncate">
+                                {lnk.label}
+                              </span>
+                            </a>
+                            {!readOnly && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  removeSceneReferenceLink(activeScene, lnk.id)
+                                }
+                                aria-label={`Remove ${lnk.label}`}
+                                className="rounded-full p-0.5 text-[var(--text-secondary)] hover:bg-black/10 hover:text-red-500"
+                              >
+                                <X className="h-3 w-3" />
+                              </button>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {!readOnly && (
+                      <form
+                        onSubmit={(e) => addSceneReferenceLink(e, activeScene)}
+                        className="flex flex-col gap-2 sm:flex-row"
+                      >
+                        <div className="relative flex-1">
+                          <Link2 className="pointer-events-none absolute left-3.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--text-secondary)]" />
+                          <input
+                            type="text"
+                            value={refLinkUrl}
+                            onChange={(e) => {
+                              setRefLinkUrl(e.target.value);
+                              if (refLinkError) setRefLinkError(null);
+                            }}
+                            placeholder="Paste reference link (ShotDeck, YouTube, Vimeo, Pinterest)..."
+                            className="w-full rounded-full bg-[var(--bg-subtle)] py-2 pl-9 pr-3.5 text-[12.5px] text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-border)]"
+                          />
+                        </div>
+                        <input
+                          type="text"
+                          value={refLinkLabel}
+                          onChange={(e) => setRefLinkLabel(e.target.value)}
+                          placeholder="Label (optional)"
+                          className="w-full rounded-full bg-[var(--bg-subtle)] px-3.5 py-2 text-[12.5px] text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-border)] sm:w-36"
+                        />
+                        <button
+                          type="submit"
+                          className="flex h-9 shrink-0 items-center justify-center gap-1 rounded-full bg-[var(--anchor-bg)] px-4 text-[12px] font-medium text-[var(--anchor-text)] hover:opacity-90 whitespace-nowrap"
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                          Add Link
+                        </button>
+                      </form>
+                    )}
+                    {refLinkError && (
+                      <p className="mt-1.5 text-[11.5px] text-red-500">
+                        {refLinkError}
+                      </p>
+                    )}
                   </div>
                 </div>
               </section>

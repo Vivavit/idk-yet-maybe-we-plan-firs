@@ -54,6 +54,40 @@ export interface ShotComment {
   createdAt: string;
 }
 
+export interface SceneReferenceLink {
+  id: string;
+  label: string;
+  url: string;
+}
+
+export type RosterDepartment =
+  | "Production"
+  | "Camera"
+  | "Lighting"
+  | "Sound"
+  | "Cast"
+  | "Art";
+
+export interface RosterMember {
+  id: string;
+  name: string;
+  role: string;
+  department: RosterDepartment;
+  callTime: string;
+  phone: string;
+  email?: string;
+}
+
+export interface CallSheetInfo {
+  generalCallTime: string;
+  shootAddress: string;
+  parkingNotes: string;
+  nearestHospital: string;
+  weatherForecast: string;
+  safetyNotes: string;
+  roster: RosterMember[];
+}
+
 export interface Scene {
   id: string;
   orderIndex: number;
@@ -64,6 +98,9 @@ export interface Scene {
   notes: string;
   shootDay?: number;
   continuityNotes?: string;
+  lookPreset?: string;
+  lookColors?: string[];
+  referenceLinks?: SceneReferenceLink[];
 }
 
 export interface Shot {
@@ -140,6 +177,7 @@ export interface Project {
   shots: Shot[];
   references: ReferenceItem[];
   prepItems: PrepItem[];
+  callSheet?: CallSheetInfo;
   colorPalette?: ColorSwatch[];
   budgetCap?: number;
   budgetItems?: BudgetItem[];

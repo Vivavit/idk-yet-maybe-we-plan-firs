@@ -25,6 +25,10 @@ import {
   AlertCircle,
   Minus,
   Plus,
+  RotateCcw,
+  RotateCw,
+  Compass,
+  Frame,
 } from "lucide-react";
 import {
   PlacedStamp,
@@ -160,6 +164,9 @@ export function StoryboardCanvas({
   const [history, setHistory] = useState<ImageData[]>([]);
   const [historyIdx, setHistoryIdx] = useState(-1);
 
+  // Studio Mode: Frame View vs Overhead Lighting & Camera Floor Plan
+  const [studioMode, setStudioMode] = useState<"frame" | "floorplan">("frame");
+
   // Drag-and-drop Stamps state
   const [stampCategory, setStampCategory] = useState<StampCategory | "all">(
     "all"
@@ -167,6 +174,15 @@ export function StoryboardCanvas({
   const [placedStamps, setPlacedStamps] = useState<PlacedStamp[]>([]);
   const [selectedStampUid, setSelectedStampUid] = useState<string | null>(null);
   const [isDragOverCanvas, setIsDragOverCanvas] = useState(false);
+
+  const switchStudioMode = (mode: "frame" | "floorplan") => {
+    setStudioMode(mode);
+    if (mode === "floorplan") {
+      setStampCategory("floorplan");
+    } else if (stampCategory === "floorplan") {
+      setStampCategory("all");
+    }
+  };
 
   // AI Draw on Canvas state
   const defaultAiPrompt = [
@@ -822,13 +838,43 @@ export function StoryboardCanvas({
       >
         {/* Top Bar */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-b hairline-divider px-5 py-3">
-          <div className="min-w-0">
-            <p className="text-[11px] font-medium uppercase tracking-[0.12em] text-[var(--text-secondary)]">
-              Storyboard Studio
-            </p>
-            <h3 className="truncate text-[15px] font-semibold tracking-[-0.01em]">
-              {shotLabel}
-            </h3>
+          <div className="flex min-w-0 flex-wrap items-center gap-3">
+            <div className="min-w-0">
+              <p className="text-[11px] font-medium uppercase tracking-[0.12em] text-[var(--text-secondary)]">
+                Storyboard Studio
+              </p>
+              <h3 className="truncate text-[15px] font-semibold tracking-[-0.01em]">
+                {shotLabel}
+              </h3>
+            </div>
+
+            {/* Frame View vs Overhead Floor Plan Switch */}
+            <div className="inline-flex items-center rounded-full bg-[var(--bg-subtle)] p-0.5 text-[11.5px] font-medium">
+              <button
+                type="button"
+                onClick={() => switchStudioMode("frame")}
+                className={`flex items-center gap-1 rounded-full px-3 py-1 transition-colors whitespace-nowrap ${
+                  studioMode === "frame"
+                    ? "bg-[var(--bg-surface-solid)] text-[var(--text-primary)] shadow-sm"
+                    : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                }`}
+              >
+                <Frame className="h-3.5 w-3.5" />
+                Frame
+              </button>
+              <button
+                type="button"
+                onClick={() => switchStudioMode("floorplan")}
+                className={`flex items-center gap-1 rounded-full px-3 py-1 transition-colors whitespace-nowrap ${
+                  studioMode === "floorplan"
+                    ? "bg-[var(--bg-surface-solid)] text-[var(--accent)] shadow-sm"
+                    : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                }`}
+              >
+                <Compass className="h-3.5 w-3.5" />
+                Floor Plan
+              </button>
+            </div>
           </div>
           <div className="flex items-center gap-2">
             <button
@@ -905,13 +951,14 @@ export function StoryboardCanvas({
               <p className="text-[11px] text-[var(--text-secondary)]">
                 Drag or tap to place onto frame
               </p>
-              <div className="mt-2 flex items-center gap-1 rounded-full bg-[var(--bg-subtle)] p-0.5 text-[11px] font-medium">
+              <div className="mt-2 flex items-center gap-0.5 rounded-full bg-[var(--bg-subtle)] p-0.5 text-[10.5px] font-medium">
                 {(
                   [
                     { id: "all", label: "All" },
                     { id: "animals", label: "Cute" },
                     { id: "people", label: "People" },
                     { id: "props", label: "Props" },
+                    { id: "floorplan", label: "Floor" },
                   ] as const
                 ).map((cat) => (
                   <button
@@ -987,6 +1034,32 @@ export function StoryboardCanvas({
                   className="flex h-6 w-6 items-center justify-center rounded-full bg-[var(--bg-subtle)] hover:bg-[var(--accent-soft)]"
                 >
                   <Plus className="h-3 w-3" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    updateSelectedStamp({
+                      rotation: ((selectedStamp.rotation || 0) - 30 + 360) % 360,
+                    })
+                  }
+                  title="Rotate left 30°"
+                  aria-label="Rotate stamp left"
+                  className="flex h-6 w-6 items-center justify-center rounded-full bg-[var(--bg-subtle)] hover:bg-[var(--accent-soft)]"
+                >
+                  <RotateCcw className="h-3 w-3" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    updateSelectedStamp({
+                      rotation: ((selectedStamp.rotation || 0) + 30) % 360,
+                    })
+                  }
+                  title="Rotate right 30°"
+                  aria-label="Rotate stamp right"
+                  className="flex h-6 w-6 items-center justify-center rounded-full bg-[var(--bg-subtle)] hover:bg-[var(--accent-soft)]"
+                >
+                  <RotateCw className="h-3 w-3" />
                 </button>
                 <button
                   type="button"
@@ -1076,8 +1149,24 @@ export function StoryboardCanvas({
                 className="pointer-events-none absolute inset-0 h-full w-full"
               />
 
+              {/* Architectural Overhead Blueprint Grid (Floor Plan Mode) */}
+              {studioMode === "floorplan" && (
+                <div
+                  className="pointer-events-none absolute inset-0"
+                  style={{
+                    backgroundImage:
+                      "linear-gradient(to right, rgba(37, 99, 235, 0.11) 1px, transparent 1px), linear-gradient(to bottom, rgba(37, 99, 235, 0.11) 1px, transparent 1px)",
+                    backgroundSize: "40px 40px",
+                  }}
+                >
+                  <span className="absolute left-3 top-2.5 rounded-md bg-blue-600/10 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-blue-700">
+                    Top-Down Blocking & Lighting Plan
+                  </span>
+                </div>
+              )}
+
               {/* Rule of Thirds Overlay */}
-              {showThirds && (
+              {studioMode === "frame" && showThirds && (
                 <div className="pointer-events-none absolute inset-0">
                   <div className="absolute left-1/3 top-0 h-full w-px bg-black/12" />
                   <div className="absolute left-2/3 top-0 h-full w-px bg-black/12" />
@@ -1087,13 +1176,13 @@ export function StoryboardCanvas({
               )}
 
               {/* Aspect Ratio Guides */}
-              {aspectGuide === "2.39:1" && (
+              {studioMode === "frame" && aspectGuide === "2.39:1" && (
                 <div className="pointer-events-none absolute inset-0 flex flex-col justify-between">
                   <div className="h-[12.5%] w-full bg-black/28" />
                   <div className="h-[12.5%] w-full bg-black/28" />
                 </div>
               )}
-              {aspectGuide === "9:16" && (
+              {studioMode === "frame" && aspectGuide === "9:16" && (
                 <div className="pointer-events-none absolute inset-0 flex justify-between">
                   <div className="h-full w-[34%] bg-black/28" />
                   <div className="h-full w-[34%] bg-black/28" />
