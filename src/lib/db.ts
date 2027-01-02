@@ -211,7 +211,7 @@ const activeFolderSyncChannels = new Map<
 async function notifyCloudPeers(shareCode: string, updatedAt: string) {
   const code = shareCode.toUpperCase();
   const existing = activeSyncChannels.get(code);
-  if (existing) {
+  if (existing && existing.state === "joined") {
     try {
       await existing.send({
         type: "broadcast",
@@ -231,7 +231,7 @@ async function notifyCloudPeers(shareCode: string, updatedAt: string) {
 async function notifyFolderCloudPeers(shareCode: string, updatedAt: string) {
   const code = shareCode.toUpperCase();
   const existing = activeFolderSyncChannels.get(code);
-  if (existing) {
+  if (existing && existing.state === "joined") {
     try {
       await existing.send({
         type: "broadcast",
@@ -355,7 +355,9 @@ async function fetchProjectRemote(shareCode: string): Promise<Project | null> {
     .maybeSingle();
 
   if (error || !data?.data) return null;
-  return normalizeProject(data.data as Project);
+  const normalized = normalizeProject(data.data as Project);
+  if (normalized.shareMode === "private") return null;
+  return normalized;
 }
 
 async function fetchProjectsRemoteBatch(
@@ -377,7 +379,8 @@ async function fetchProjectsRemoteBatch(
   return data
     .map((row) => row?.data as Project | undefined)
     .filter((p): p is Project => Boolean(p && p.id && p.shareCode))
-    .map(normalizeProject);
+    .map(normalizeProject)
+    .filter((p) => p.shareMode !== "private");
 }
 
 async function pushProjectToCloud(
@@ -386,6 +389,17 @@ async function pushProjectToCloud(
   const sb = getSupabaseClient();
   if (!sb) {
     return { ok: false, error: "Supabase is not configured" };
+  }
+
+  // Private projects stay strictly local in this browser — remove any prior cloud copy
+  if (project.shareMode === "private") {
+    try {
+      await sb.from("projects").delete().eq("id", project.id);
+    } catch {
+      // Ignore delete failures if row did not exist or user is offline
+    }
+    removeCode(PENDING_SYNC_KEY, project.shareCode);
+    return { ok: true };
   }
 
   // Strip browser-local origin field before storing remotely
@@ -631,6 +645,11 @@ export async function saveProjectWithStatus(
     return { project: updated, cloudSynced: false };
   }
 
+  if (updated.shareMode === "private") {
+    await pushProjectToCloud(updated);
+    return { project: updated, cloudSynced: false };
+  }
+
   const push = await pushProjectToCloud(updated);
   if (!push.ok) {
     addCode(PENDING_SYNC_KEY, updated.shareCode);
@@ -729,7 +748,9 @@ async function fetchFolderRemote(
     .maybeSingle();
 
   if (error || !data?.data) return null;
-  return normalizeFolder(data.data as ProjectFolder);
+  const normalized = normalizeFolder(data.data as ProjectFolder);
+  if (normalized.shareMode === "private") return null;
+  return normalized;
 }
 
 async function fetchFoldersRemoteBatch(
@@ -751,7 +772,8 @@ async function fetchFoldersRemoteBatch(
   return data
     .map((row) => row?.data as ProjectFolder | undefined)
     .filter((f): f is ProjectFolder => Boolean(f && f.id && f.shareCode))
-    .map(normalizeFolder);
+    .map(normalizeFolder)
+    .filter((f) => f.shareMode !== "private");
 }
 
 async function pushFolderToCloud(
@@ -760,6 +782,17 @@ async function pushFolderToCloud(
   const sb = getSupabaseClient();
   if (!sb) {
     return { ok: false, error: "Supabase is not configured" };
+  }
+
+  // Private folders stay strictly local — remove any prior cloud copy
+  if (folder.shareMode === "private") {
+    try {
+      await sb.from("folders").delete().eq("id", folder.id);
+    } catch {
+      // Ignore delete failures if row did not exist or user is offline
+    }
+    removeCode(PENDING_FOLDER_SYNC_KEY, folder.shareCode);
+    return { ok: true };
   }
 
   const { origin: _localOrigin, ...remotePayload } = folder;
@@ -865,6 +898,11 @@ export async function saveFolderWithStatus(
   broadcastFolderChange(updated.id, updated.shareCode, updated.updatedAt);
 
   if (!isSupabaseConfigured) {
+    return { folder: updated, cloudSynced: false };
+  }
+
+  if (updated.shareMode === "private") {
+    await pushFolderToCloud(updated);
     return { folder: updated, cloudSynced: false };
   }
 

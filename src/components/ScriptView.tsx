@@ -28,6 +28,11 @@ import {
   Link2,
   ExternalLink,
   Camera,
+  ScrollText,
+  PenTool,
+  Eye,
+  Pencil,
+  AlignLeft,
 } from "lucide-react";
 import {
   BudgetCategory,
@@ -46,6 +51,20 @@ import {
 } from "@/lib/types";
 import { generateId } from "@/lib/db";
 import { parseScriptHeadingsOffline } from "@/lib/scriptParser";
+import { formatScreenplayText } from "@/lib/scriptFormat";
+import { TeleprompterModal } from "./TeleprompterModal";
+import { AiScriptWriterModal } from "./AiScriptWriterModal";
+import { ScreenplayPreview } from "./ScreenplayPreview";
+import {
+  dispatchCapyCommand,
+  dispatchFlyToTabs,
+  FlyTokenItem,
+  getMascotName,
+  setCapyAiActivity,
+  updateCapyAiLabel,
+  useMascotAnimal,
+} from "@/lib/mascot";
+import { CuteAnimalArt } from "./CuteAnimalArt";
 
 const TIMES_OF_DAY: TimeOfDay[] = ["Day", "Golden Hour", "Night", "Indoor"];
 const SPRING = { type: "spring" as const, stiffness: 380, damping: 32 };
@@ -197,15 +216,27 @@ export function ScriptView({ project, readOnly, onChange }: Props) {
 
   // AI Auto-Plan & Local Split Preview state
   const [aiLoading, setAiLoading] = useState(false);
+  const [aiProgressText, setAiProgressText] = useState(
+    "Running Scenes & Shots + Look, Prep & Budget in parallel..."
+  );
   const [aiError, setAiError] = useState<string | null>(null);
   const [aiSuccess, setAiSuccess] = useState<string | null>(null);
   const [preview, setPreview] = useState<BreakdownPreview | null>(null);
   const [autoPlan, setAutoPlan] = useState<AutoPlanPreview | null>(null);
+  const [teleprompterSource, setTeleprompterSource] = useState<string | null>(
+    null
+  );
+  const [showScriptWriter, setShowScriptWriter] = useState(false);
+  const [mascotAnimal] = useMascotAnimal();
+  const mascotName = getMascotName(mascotAnimal);
 
   // Local fast-typing buffer for Full Script so typing is 0ms lag
   const [draftFullScript, setDraftFullScript] = useState<string>(
     project.fullScript || ""
   );
+  const [fullScriptViewMode, setFullScriptViewMode] = useState<
+    "formatted" | "edit"
+  >((project.fullScript || "").trim() ? "formatted" : "edit");
   const fullScriptFocusedRef = useRef(false);
   const fullScriptTextareaRef = useRef<HTMLTextAreaElement>(null);
   const sceneScriptTextareaRef = useRef<HTMLTextAreaElement>(null);
@@ -246,6 +277,21 @@ export function ScriptView({ project, readOnly, onChange }: Props) {
     if (draftFullScript !== (project.fullScript || "")) {
       onChange({ ...project, fullScript: draftFullScript });
     }
+  };
+
+  const handleCleanFormatFullScript = () => {
+    if (readOnly || !draftFullScript.trim()) return;
+    if (flushTimerRef.current) {
+      clearTimeout(flushTimerRef.current);
+      flushTimerRef.current = null;
+    }
+    const cleaned = formatScreenplayText(draftFullScript);
+    setDraftFullScript(cleaned);
+    onChange({ ...project, fullScript: cleaned });
+    setAiError(null);
+    setAiSuccess(
+      "Script formatted with clean line breaks for Scenes, Visual, Sound & Dialogue."
+    );
   };
 
   const activeScene =
@@ -464,6 +510,95 @@ export function ScriptView({ project, readOnly, onChange }: Props) {
     });
   };
 
+  type AutoPlanApiPayload = {
+    error?: string;
+    logline?: string;
+    targetLut?: string;
+    scenes?: Omit<ProposedScene, "selected">[];
+    shots?: Omit<ProposedShot, "selected">[];
+    colorPalette?: { name: string; hex: string }[];
+    moodIdeas?: ProposedMoodIdea[];
+    prepItems?: ProposedPrepItem[];
+    budgetCap?: number;
+    budgetItems?: ProposedBudgetItem[];
+  };
+
+  const fetchAutoPlanParallel = async (
+    scriptText: string,
+    titleForPlan: string,
+    onProgress?: (msg: string) => void
+  ): Promise<AutoPlanApiPayload> => {
+    const res = await fetch("/api/ai/auto-plan", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "text/event-stream",
+      },
+      body: JSON.stringify({
+        script: scriptText,
+        cameraProfile: project.cameraProfile,
+        title: titleForPlan,
+        stream: true,
+      }),
+    });
+
+    const contentType = res.headers.get("content-type") || "";
+    if (!res.ok) {
+      const errData = (await res.json().catch(() => ({}))) as { error?: string };
+      throw new Error(errData.error || "Auto-Plan Shoot failed.");
+    }
+
+    if (!contentType.includes("text/event-stream") || !res.body) {
+      return (await res.json()) as AutoPlanApiPayload;
+    }
+
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let finalData: AutoPlanApiPayload | null = null;
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+
+      const chunks = buffer.split("\n\n");
+      buffer = chunks.pop() || "";
+
+      for (const chunk of chunks) {
+        const line = chunk.trim();
+        if (!line.startsWith("data:")) continue;
+        const jsonStr = line.slice(5).trim();
+        if (!jsonStr) continue;
+
+        let evt: {
+          type?: string;
+          message?: string;
+          error?: string;
+          data?: AutoPlanApiPayload;
+        };
+        try {
+          evt = JSON.parse(jsonStr);
+        } catch {
+          continue;
+        }
+
+        if (evt.type === "progress" && evt.message) {
+          onProgress?.(evt.message);
+        } else if (evt.type === "error") {
+          throw new Error(evt.error || "Auto-Plan Shoot failed.");
+        } else if (evt.type === "done" && evt.data) {
+          finalData = evt.data;
+        }
+      }
+    }
+
+    if (!finalData) {
+      throw new Error("Auto-Plan ended before returning results. Please try again.");
+    }
+    return finalData;
+  };
+
   const handleAutoPlanShoot = async () => {
     if (readOnly) return;
     const scriptText = draftFullScript.trim();
@@ -474,40 +609,32 @@ export function ScriptView({ project, readOnly, onChange }: Props) {
       return;
     }
     setAiLoading(true);
+    setAiProgressText(
+      "Capy is running Scenes & Shots + Look, Prep & Budget in parallel..."
+    );
     setAiError(null);
     setAiSuccess(null);
+    setCapyAiActivity(true, "Capy is auto-planning your shoot in parallel...");
     try {
-      const res = await fetch("/api/ai/auto-plan", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          script: scriptText,
-          cameraProfile: project.cameraProfile,
-          title: project.title,
-        }),
-      });
-      const data = (await res.json()) as {
-        error?: string;
-        logline?: string;
-        targetLut?: string;
-        scenes?: Omit<ProposedScene, "selected">[];
-        shots?: Omit<ProposedShot, "selected">[];
-        colorPalette?: { name: string; hex: string }[];
-        moodIdeas?: ProposedMoodIdea[];
-        prepItems?: ProposedPrepItem[];
-        budgetCap?: number;
-        budgetItems?: ProposedBudgetItem[];
-      };
-      if (!res.ok) {
-        throw new Error(data.error || "Auto-Plan Shoot failed.");
-      }
+      const data = await fetchAutoPlanParallel(
+        scriptText,
+        project.title,
+        (msg) => {
+          setAiProgressText(msg);
+          updateCapyAiLabel(msg);
+        }
+      );
       if (!data.scenes || data.scenes.length === 0) {
         throw new Error("AI did not find any scenes in this script.");
       }
       setAutoPlan({
         logline: data.logline || "",
         targetLut: data.targetLut || "",
-        scenes: data.scenes.map((sc) => ({ ...sc, selected: true })),
+        scenes: data.scenes.map((sc) => ({
+          ...sc,
+          scriptText: formatScreenplayText(sc.scriptText || ""),
+          selected: true,
+        })),
         shots: (data.shots || []).map((sh) => ({ ...sh, selected: true })),
         colorPalette: data.colorPalette || [],
         moodIdeas: data.moodIdeas || [],
@@ -527,14 +654,27 @@ export function ScriptView({ project, readOnly, onChange }: Props) {
       );
     } finally {
       setAiLoading(false);
+      setCapyAiActivity(false);
     }
   };
 
-  const applyAutoPlan = (mode: "append" | "replace") => {
-    if (!autoPlan || readOnly) return;
+  const commitAutoPlan = (
+    plan: AutoPlanPreview,
+    mode: "append" | "replace",
+    overrides?: { fullScript?: string; title?: string; logline?: string },
+    flyOrigin?: { x: number; y: number }
+  ) => {
+    if (readOnly) return;
 
     const now = new Date().toISOString();
-    let nextLogline = project.logline;
+    const shouldReplaceTitle =
+      overrides?.title &&
+      (!project.title.trim() ||
+        /^untitled|^new shoot/i.test(project.title.trim()));
+    const nextTitle = shouldReplaceTitle ? overrides.title! : project.title;
+    const nextFullScript = overrides?.fullScript ?? draftFullScript;
+
+    let nextLogline = overrides?.logline || project.logline;
     let nextTargetLut = project.targetLut;
     let nextScenes = [...project.scenes];
     let nextShots = [...project.shots];
@@ -548,12 +688,12 @@ export function ScriptView({ project, readOnly, onChange }: Props) {
     let firstCreatedSceneId: string | null = null;
     const summaryParts: string[] = [];
 
-    if (autoPlan.includeScenesShots) {
-      if (autoPlan.logline && (mode === "replace" || !nextLogline.trim())) {
-        nextLogline = autoPlan.logline;
+    if (plan.includeScenesShots) {
+      if (plan.logline && (mode === "replace" || !nextLogline.trim())) {
+        nextLogline = overrides?.logline || plan.logline;
       }
 
-      const selectedSceneEntries = autoPlan.scenes
+      const selectedSceneEntries = plan.scenes
         .map((sc, originalIdx) => ({ sc, originalIdx }))
         .filter((entry) => entry.sc.selected);
 
@@ -581,7 +721,7 @@ export function ScriptView({ project, readOnly, onChange }: Props) {
         const shotCountByScene = new Map<string, number>();
         const createdShots: Shot[] = [];
 
-        autoPlan.shots.forEach((sh) => {
+        plan.shots.forEach((sh) => {
           if (!sh.selected) return;
           const mapped = sceneIdByOriginalIdx.get(sh.sceneIndex);
           if (!mapped) return;
@@ -614,19 +754,17 @@ export function ScriptView({ project, readOnly, onChange }: Props) {
       }
     }
 
-    if (autoPlan.includeMoodboard) {
-      if (autoPlan.targetLut && (mode === "replace" || !nextTargetLut.trim())) {
-        nextTargetLut = autoPlan.targetLut;
+    if (plan.includeMoodboard) {
+      if (plan.targetLut && (mode === "replace" || !nextTargetLut.trim())) {
+        nextTargetLut = plan.targetLut;
       }
 
-      if (autoPlan.colorPalette.length > 0) {
-        const createdSwatches: ColorSwatch[] = autoPlan.colorPalette.map(
-          (sw) => ({
-            id: generateId("clr"),
-            name: sw.name,
-            hex: sw.hex,
-          })
-        );
+      if (plan.colorPalette.length > 0) {
+        const createdSwatches: ColorSwatch[] = plan.colorPalette.map((sw) => ({
+          id: generateId("clr"),
+          name: sw.name,
+          hex: sw.hex,
+        }));
         if (mode === "replace" || nextPalette.length === 0) {
           nextPalette = createdSwatches;
         } else {
@@ -640,8 +778,8 @@ export function ScriptView({ project, readOnly, onChange }: Props) {
         }
       }
 
-      if (autoPlan.moodIdeas.length > 0) {
-        const createdRefs: ReferenceItem[] = autoPlan.moodIdeas.map((m) => ({
+      if (plan.moodIdeas.length > 0) {
+        const createdRefs: ReferenceItem[] = plan.moodIdeas.map((m) => ({
           id: generateId("ref"),
           sceneId:
             m.sceneIndex >= 0
@@ -660,12 +798,12 @@ export function ScriptView({ project, readOnly, onChange }: Props) {
       }
 
       summaryParts.push(
-        `${autoPlan.colorPalette.length} swatches & ${autoPlan.moodIdeas.length} look notes`
+        `${plan.colorPalette.length} swatches & ${plan.moodIdeas.length} look notes`
       );
     }
 
-    if (autoPlan.includePrep && autoPlan.prepItems.length > 0) {
-      const createdPrep: PrepItem[] = autoPlan.prepItems.map((item) => ({
+    if (plan.includePrep && plan.prepItems.length > 0) {
+      const createdPrep: PrepItem[] = plan.prepItems.map((item) => ({
         id: generateId("prp"),
         category: item.category,
         title: item.title,
@@ -678,8 +816,8 @@ export function ScriptView({ project, readOnly, onChange }: Props) {
       summaryParts.push(`${createdPrep.length} prep items`);
     }
 
-    if (autoPlan.includeBudget && autoPlan.budgetItems.length > 0) {
-      const createdBudget: BudgetItem[] = autoPlan.budgetItems.map((item) => ({
+    if (plan.includeBudget && plan.budgetItems.length > 0) {
+      const createdBudget: BudgetItem[] = plan.budgetItems.map((item) => ({
         id: generateId("bdg"),
         category: item.category,
         title: item.title,
@@ -697,7 +835,7 @@ export function ScriptView({ project, readOnly, onChange }: Props) {
         0
       );
       if (mode === "replace" || !nextBudgetCap) {
-        nextBudgetCap = Math.max(autoPlan.budgetCap, totalEstimated);
+        nextBudgetCap = Math.max(plan.budgetCap, totalEstimated);
       } else {
         nextBudgetCap = Math.max(nextBudgetCap, totalEstimated);
       }
@@ -709,11 +847,13 @@ export function ScriptView({ project, readOnly, onChange }: Props) {
       return;
     }
 
+    setDraftFullScript(nextFullScript);
     onChange({
       ...project,
+      title: nextTitle,
       logline: nextLogline,
       targetLut: nextTargetLut,
-      fullScript: draftFullScript,
+      fullScript: nextFullScript,
       scenes: nextScenes,
       shots: nextShots,
       colorPalette: nextPalette,
@@ -726,8 +866,184 @@ export function ScriptView({ project, readOnly, onChange }: Props) {
     if (firstCreatedSceneId) {
       setSelectedSceneId(firstCreatedSceneId);
     }
+
+    // Launch choreographed Fly-to-Tabs tokens for every populated destination
+    const flyItems: FlyTokenItem[] = [];
+    if (plan.includeScenesShots) {
+      const selectedSceneCount = plan.scenes.filter((s) => s.selected).length;
+      const selectedShotCount = plan.shots.filter((s) => s.selected).length;
+      if (selectedSceneCount > 0) {
+        flyItems.push({
+          targetTab: "script",
+          label: selectedSceneCount === 1 ? "Scene" : "Scenes",
+          count: selectedSceneCount,
+          kind: "scene",
+          accentHex: "#2563EB",
+        });
+      }
+      if (selectedShotCount > 0) {
+        flyItems.push({
+          targetTab: "shots",
+          label: selectedShotCount === 1 ? "Shot" : "Shots",
+          count: selectedShotCount,
+          kind: "shot",
+          accentHex: "#0284C7",
+        });
+      }
+    }
+    if (plan.includeMoodboard) {
+      if (plan.colorPalette.length > 0) {
+        flyItems.push({
+          targetTab: "moodboard",
+          label: "Swatches",
+          count: plan.colorPalette.length,
+          kind: "palette",
+          accentHex: plan.colorPalette[0]?.hex || "#D97706",
+        });
+      }
+      if (plan.moodIdeas.length > 0) {
+        flyItems.push({
+          targetTab: "moodboard",
+          label: "Look Notes",
+          count: plan.moodIdeas.length,
+          kind: "mood",
+          accentHex: "#7C3AED",
+        });
+      }
+    }
+    if (plan.includePrep && plan.prepItems.length > 0) {
+      flyItems.push({
+        targetTab: "prep",
+        label: "Prep Items",
+        count: plan.prepItems.length,
+        kind: "prep",
+        accentHex: "#059669",
+      });
+    }
+    if (plan.includeBudget && plan.budgetItems.length > 0) {
+      flyItems.push({
+        targetTab: "prep",
+        label: "Budget Lines",
+        count: plan.budgetItems.length,
+        kind: "budget",
+        accentHex: "#D97706",
+      });
+    }
+
+    if (flyItems.length > 0 && typeof window !== "undefined") {
+      const origin = flyOrigin || {
+        x: window.innerWidth * 0.55,
+        y: window.innerHeight * 0.5,
+      };
+      dispatchFlyToTabs({ origin, items: flyItems });
+      dispatchCapyCommand({
+        type: "celebrate",
+        quote: "All sorted into your tabs!",
+      });
+    }
+
     setAutoPlan(null);
     setAiSuccess(`Auto-Plan applied (${summaryParts.join(", ")}).`);
+  };
+
+  const applyAutoPlan = (
+    mode: "append" | "replace",
+    e?: React.MouseEvent<HTMLButtonElement>
+  ) => {
+    if (!autoPlan || readOnly) return;
+    const rect = e?.currentTarget.getBoundingClientRect();
+    const origin = rect
+      ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
+      : undefined;
+    commitAutoPlan(autoPlan, mode, undefined, origin);
+  };
+
+  const handleApplyGeneratedScriptOnly = (result: {
+    suggestedTitle: string;
+    logline: string;
+    fullScript: string;
+  }) => {
+    if (readOnly) return;
+    const formatted = formatScreenplayText(result.fullScript);
+    const shouldReplaceTitle =
+      result.suggestedTitle &&
+      (!project.title.trim() ||
+        /^untitled|^new shoot/i.test(project.title.trim()));
+    setDraftFullScript(formatted);
+    setFullScriptViewMode("formatted");
+    onChange({
+      ...project,
+      title: shouldReplaceTitle ? result.suggestedTitle : project.title,
+      logline: result.logline || project.logline,
+      fullScript: formatted,
+    });
+    setAiError(null);
+    setAiSuccess(
+      "AI script inserted! Edit freely, or click Auto-Plan Shoot anytime to build scenes & shots."
+    );
+  };
+
+  const handleConfirmScriptAndAutoGen = async (result: {
+    suggestedTitle: string;
+    logline: string;
+    fullScript: string;
+  }) => {
+    if (readOnly) return;
+    const formatted = formatScreenplayText(result.fullScript);
+    setDraftFullScript(formatted);
+    setFullScriptViewMode("formatted");
+    setAiError(null);
+    setAiSuccess(null);
+
+    let data: AutoPlanApiPayload;
+    try {
+      data = await fetchAutoPlanParallel(
+        formatted,
+        result.suggestedTitle || project.title,
+        (msg) => {
+          updateCapyAiLabel(msg);
+        }
+      );
+    } catch (err) {
+      handleApplyGeneratedScriptOnly({ ...result, fullScript: formatted });
+      throw err instanceof Error
+        ? err
+        : new Error("Could not auto-generate scenes from this script.");
+    }
+
+    if (!data.scenes || data.scenes.length === 0) {
+      // Still keep the confirmed script saved even if auto-plan failed
+      handleApplyGeneratedScriptOnly({ ...result, fullScript: formatted });
+      throw new Error(
+        data.error || "Could not auto-generate scenes from this script."
+      );
+    }
+
+    const fullPlan: AutoPlanPreview = {
+      logline: result.logline || data.logline || "",
+      targetLut: data.targetLut || "",
+      scenes: data.scenes.map((sc) => ({
+        ...sc,
+        scriptText: formatScreenplayText(sc.scriptText || ""),
+        selected: true,
+      })),
+      shots: (data.shots || []).map((sh) => ({ ...sh, selected: true })),
+      colorPalette: data.colorPalette || [],
+      moodIdeas: data.moodIdeas || [],
+      prepItems: data.prepItems || [],
+      budgetCap: typeof data.budgetCap === "number" ? data.budgetCap : 0,
+      budgetItems: data.budgetItems || [],
+      includeScenesShots: true,
+      includeMoodboard: true,
+      includePrep: true,
+      includeBudget: true,
+    };
+
+    commitAutoPlan(fullPlan, "replace", {
+      fullScript: formatted,
+      title: result.suggestedTitle,
+      logline: result.logline,
+    });
   };
 
   const applyBreakdown = (mode: "append" | "replace") => {
@@ -903,6 +1219,44 @@ export function ScriptView({ project, readOnly, onChange }: Props) {
         </div>
       </section>
 
+      {/* Live AI Studio Companion Working Card while Auto-Plan runs */}
+      <AnimatePresence>
+        {aiLoading && (
+          <motion.div
+            initial={{ opacity: 0, y: -8, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -6, scale: 0.98 }}
+            transition={SPRING}
+            className="surface-card flex items-center gap-4 rounded-[22px] border-[var(--accent-border)] px-5 py-4"
+          >
+            <CuteAnimalArt
+              framed
+              mood="working"
+              className="h-16 w-16"
+            />
+            <div className="min-w-0 flex-1">
+              <p className="text-[14px] font-semibold text-[var(--text-primary)]">
+                {mascotName} is planning your shoot in parallel...
+              </p>
+              <p className="mt-0.5 text-[12.5px] text-[var(--text-secondary)]">
+                {aiProgressText}
+              </p>
+              <div className="mt-2.5 h-1.5 w-full max-w-sm overflow-hidden rounded-full bg-[var(--bg-subtle)]">
+                <motion.div
+                  className="h-full w-1/2 rounded-full bg-gradient-to-r from-[#60A5FA] via-[#3B82F6] to-[#2563EB]"
+                  animate={{ x: ["-100%", "210%"] }}
+                  transition={{
+                    duration: 1.25,
+                    repeat: Infinity,
+                    ease: [0.45, 0, 0.55, 1],
+                  }}
+                />
+              </div>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
       {/* Inline AI / Parse Error Notice */}
       {aiError && (
         <div className="surface-card flex items-start justify-between gap-3 rounded-[20px] border-red-500/30 px-4 py-3 text-[13px] text-red-600 dark:text-red-400">
@@ -963,66 +1317,163 @@ export function ScriptView({ project, readOnly, onChange }: Props) {
                 </div>
               </div>
 
-              {!readOnly && (
-                <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                {draftFullScript.trim() && (
+                  <div className="inline-flex rounded-full bg-[var(--bg-subtle)] p-0.5 border border-[var(--border-hairline)]">
+                    <button
+                      type="button"
+                      onClick={() => setFullScriptViewMode("formatted")}
+                      className={`flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold transition-all ${
+                        fullScriptViewMode === "formatted"
+                          ? "bg-[var(--bg-surface)] text-[var(--accent)] shadow-sm"
+                          : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                      }`}
+                    >
+                      <Eye className="h-3 w-3" />
+                      Formatted
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFullScriptViewMode("edit");
+                        setTimeout(
+                          () => fullScriptTextareaRef.current?.focus(),
+                          30
+                        );
+                      }}
+                      className={`flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold transition-all ${
+                        fullScriptViewMode === "edit"
+                          ? "bg-[var(--bg-surface)] text-[var(--accent)] shadow-sm"
+                          : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                      }`}
+                    >
+                      <Pencil className="h-3 w-3" />
+                      Edit
+                    </button>
+                  </div>
+                )}
+                {!readOnly && draftFullScript.trim() && (
                   <button
                     type="button"
-                    disabled={aiLoading}
-                    onClick={handleAutoPlanShoot}
-                    title="Auto-fill logline, scenes, shot list, color palette, mood notes, shoot prep, and starter budget from your script"
-                    className="flex items-center gap-1.5 rounded-full bg-[var(--anchor-bg)] px-3.5 py-1.5 text-[12px] font-medium text-[var(--anchor-text)] transition-opacity hover:opacity-90 disabled:opacity-50 whitespace-nowrap"
-                  >
-                    {aiLoading ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <Sparkles className="h-3.5 w-3.5" />
-                    )}
-                    {aiLoading ? "Planning Shoot..." : "Auto-Plan Shoot"}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => createShotFromScriptLine("full")}
-                    title="Turn highlighted text (or current line) into a new Shot card"
+                    onClick={handleCleanFormatFullScript}
+                    title="Auto-insert clean line breaks before every Scene, Visual, Sound, and Dialogue line"
                     className="flex items-center gap-1.5 rounded-full bg-[var(--bg-subtle)] px-3 py-1.5 text-[12px] font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--accent-soft)] hover:text-[var(--accent)] whitespace-nowrap"
                   >
-                    <Camera className="h-3.5 w-3.5" />
-                    + Shot from Line
+                    <AlignLeft className="h-3.5 w-3.5" />
+                    Clean Format
                   </button>
+                )}
+                {!readOnly && (
                   <button
                     type="button"
-                    onClick={handleOfflineHeadingSplit}
-                    title="Offline: split script into scenes by [SCENE] or INT./EXT. headings"
-                    className="flex items-center gap-1.5 rounded-full bg-[var(--bg-subtle)] px-3 py-1.5 text-[12px] font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--accent-soft)] hover:text-[var(--accent)] whitespace-nowrap"
+                    onClick={() => setShowScriptWriter(true)}
+                    title="Let AI write your complete script from an idea, then confirm with one click to auto-generate scenes, shots, palette, prep & budget"
+                    className="flex items-center gap-1.5 rounded-full bg-gradient-to-r from-[#3B82F6] to-[#2563EB] px-3.5 py-1.5 text-[12px] font-semibold text-white shadow-[0_6px_16px_rgba(37,99,235,0.28)] hover:opacity-95 whitespace-nowrap"
                   >
-                    <Split className="h-3.5 w-3.5" />
-                    Split Headings
+                    <PenTool className="h-3.5 w-3.5" />
+                    AI Write Script
                   </button>
-                  <button
-                    type="button"
-                    onClick={syncScenesIntoFullScript}
-                    title="Compile all scenes into Full Script"
-                    className="flex items-center gap-1.5 rounded-full bg-[var(--accent-soft)] px-3 py-1.5 text-[12px] font-medium text-[var(--accent)] transition-opacity hover:opacity-85 whitespace-nowrap"
-                  >
-                    <Wand2 className="h-3.5 w-3.5" />
-                    Compile
-                  </button>
-                </div>
-              )}
+                )}
+                <button
+                  type="button"
+                  onClick={() => setTeleprompterSource("full")}
+                  title="Read Full Script in fullscreen Teleprompter with auto-scroll & voice follow"
+                  className="flex items-center gap-1.5 rounded-full bg-[var(--accent-soft)] px-3.5 py-1.5 text-[12px] font-medium text-[var(--accent)] hover:opacity-85 whitespace-nowrap"
+                >
+                  <ScrollText className="h-3.5 w-3.5" />
+                  Teleprompter
+                </button>
+                {!readOnly && (
+                  <>
+                    <button
+                      type="button"
+                      disabled={aiLoading}
+                      onClick={handleAutoPlanShoot}
+                      title="Auto-fill logline, scenes, shot list, color palette, mood notes, shoot prep, and starter budget from your script"
+                      className="flex items-center gap-1.5 rounded-full bg-[var(--anchor-bg)] px-3.5 py-1.5 text-[12px] font-medium text-[var(--anchor-text)] transition-opacity hover:opacity-90 disabled:opacity-50 whitespace-nowrap"
+                    >
+                      {aiLoading ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Sparkles className="h-3.5 w-3.5" />
+                      )}
+                      {aiLoading ? "Planning Shoot..." : "Auto-Plan Shoot"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => createShotFromScriptLine("full")}
+                      title="Turn highlighted text (or current line) into a new Shot card"
+                      className="flex items-center gap-1.5 rounded-full bg-[var(--bg-subtle)] px-3 py-1.5 text-[12px] font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--accent-soft)] hover:text-[var(--accent)] whitespace-nowrap"
+                    >
+                      <Camera className="h-3.5 w-3.5" />
+                      + Shot from Line
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleOfflineHeadingSplit}
+                      title="Offline: split script into scenes by [SCENE] or INT./EXT. headings"
+                      className="flex items-center gap-1.5 rounded-full bg-[var(--bg-subtle)] px-3 py-1.5 text-[12px] font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--accent-soft)] hover:text-[var(--accent)] whitespace-nowrap"
+                    >
+                      <Split className="h-3.5 w-3.5" />
+                      Split Headings
+                    </button>
+                    <button
+                      type="button"
+                      onClick={syncScenesIntoFullScript}
+                      title="Compile all scenes into Full Script"
+                      className="flex items-center gap-1.5 rounded-full bg-[var(--accent-soft)] px-3 py-1.5 text-[12px] font-medium text-[var(--accent)] transition-opacity hover:opacity-85 whitespace-nowrap"
+                    >
+                      <Wand2 className="h-3.5 w-3.5" />
+                      Compile
+                    </button>
+                  </>
+                )}
+              </div>
             </div>
 
-            <textarea
-              ref={fullScriptTextareaRef}
-              disabled={readOnly}
-              rows={layoutMode === "full" ? 20 : 18}
-              value={draftFullScript}
-              onFocus={() => {
-                fullScriptFocusedRef.current = true;
-              }}
-              onBlur={handleFullScriptBlur}
-              onChange={(e) => handleFullScriptInput(e.target.value)}
-              placeholder="Write or paste your full script here — highlight any beat and click + Shot from Line, or click Auto-Plan Shoot..."
-              className="w-full flex-1 resize-y rounded-[20px] bg-[var(--bg-subtle)] p-5 font-mono text-[14px] leading-[1.75] text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-border)]"
-            />
+            {fullScriptViewMode === "formatted" && draftFullScript.trim() ? (
+              <div className="flex flex-1 flex-col rounded-[20px] border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/70 p-5 sm:p-6">
+                <div className="max-h-[640px] flex-1 overflow-y-auto pr-1">
+                  <ScreenplayPreview text={draftFullScript} />
+                </div>
+                {!readOnly && (
+                  <div className="mt-4 flex items-center justify-between border-t border-[var(--border-hairline)] pt-3 text-[11px] text-[var(--text-secondary)]">
+                    <span>
+                      Visual screenplay view — scenes, visuals, sound & dialogue
+                      are highlighted automatically.
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFullScriptViewMode("edit");
+                        setTimeout(
+                          () => fullScriptTextareaRef.current?.focus(),
+                          30
+                        );
+                      }}
+                      className="flex items-center gap-1 font-semibold text-[var(--accent)] hover:underline whitespace-nowrap ml-3"
+                    >
+                      <Pencil className="h-3 w-3" />
+                      Edit raw text
+                    </button>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <textarea
+                ref={fullScriptTextareaRef}
+                disabled={readOnly}
+                rows={layoutMode === "full" ? 20 : 18}
+                value={draftFullScript}
+                onFocus={() => {
+                  fullScriptFocusedRef.current = true;
+                }}
+                onBlur={handleFullScriptBlur}
+                onChange={(e) => handleFullScriptInput(e.target.value)}
+                placeholder="Write or paste your full script here — highlight any beat and click + Shot from Line, or click AI Write Script..."
+                className="w-full flex-1 resize-y rounded-[20px] bg-[var(--bg-subtle)] p-5 font-mono text-[14px] leading-[1.75] text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-border)]"
+              />
+            )}
           </section>
         )}
 
@@ -1162,44 +1613,63 @@ export function ScriptView({ project, readOnly, onChange }: Props) {
                       className="mt-1 w-full bg-transparent text-[22px] font-semibold tracking-[-0.02em] text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:outline-none sm:text-[24px]"
                     />
                   </div>
-                  {!readOnly && (
-                    <div className="flex shrink-0 items-center gap-1">
-                      <button
-                        type="button"
-                        disabled={activeSceneIndex <= 0}
-                        onClick={() =>
-                          reorderScenes(activeSceneIndex, activeSceneIndex - 1)
-                        }
-                        title="Move scene earlier"
-                        aria-label="Move scene earlier"
-                        className="flex h-9 w-9 items-center justify-center rounded-full text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] disabled:opacity-30"
-                      >
-                        <ArrowUp className="h-4 w-4" />
-                      </button>
-                      <button
-                        type="button"
-                        disabled={activeSceneIndex >= project.scenes.length - 1}
-                        onClick={() =>
-                          reorderScenes(activeSceneIndex, activeSceneIndex + 1)
-                        }
-                        title="Move scene later"
-                        aria-label="Move scene later"
-                        className="flex h-9 w-9 items-center justify-center rounded-full text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] disabled:opacity-30"
-                      >
-                        <ArrowDown className="h-4 w-4" />
-                      </button>
-                      {project.scenes.length > 1 && (
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setTeleprompterSource(activeScene.id)}
+                      title="Open this scene in fullscreen Teleprompter"
+                      className="flex h-9 items-center gap-1.5 rounded-full bg-[var(--accent-soft)] px-3.5 text-[12px] font-medium text-[var(--accent)] transition-opacity hover:opacity-85 whitespace-nowrap"
+                    >
+                      <ScrollText className="h-3.5 w-3.5" />
+                      Teleprompter
+                    </button>
+                    {!readOnly && (
+                      <>
                         <button
                           type="button"
-                          onClick={() => deleteScene(activeScene.id)}
-                          aria-label="Delete scene"
-                          className="flex h-9 w-9 items-center justify-center rounded-full text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-red-500"
+                          disabled={activeSceneIndex <= 0}
+                          onClick={() =>
+                            reorderScenes(
+                              activeSceneIndex,
+                              activeSceneIndex - 1
+                            )
+                          }
+                          title="Move scene earlier"
+                          aria-label="Move scene earlier"
+                          className="flex h-9 w-9 items-center justify-center rounded-full text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] disabled:opacity-30"
                         >
-                          <Trash2 className="h-4 w-4" />
+                          <ArrowUp className="h-4 w-4" />
                         </button>
-                      )}
-                    </div>
-                  )}
+                        <button
+                          type="button"
+                          disabled={
+                            activeSceneIndex >= project.scenes.length - 1
+                          }
+                          onClick={() =>
+                            reorderScenes(
+                              activeSceneIndex,
+                              activeSceneIndex + 1
+                            )
+                          }
+                          title="Move scene later"
+                          aria-label="Move scene later"
+                          className="flex h-9 w-9 items-center justify-center rounded-full text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] disabled:opacity-30"
+                        >
+                          <ArrowDown className="h-4 w-4" />
+                        </button>
+                        {project.scenes.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => deleteScene(activeScene.id)}
+                            aria-label="Delete scene"
+                            className="flex h-9 w-9 items-center justify-center rounded-full text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-red-500"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        )}
+                      </>
+                    )}
+                  </div>
                 </div>
 
                 {/* Metadata Controls Row */}
@@ -2060,14 +2530,14 @@ export function ScriptView({ project, readOnly, onChange }: Props) {
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => applyAutoPlan("append")}
+                    onClick={(e) => applyAutoPlan("append", e)}
                     className="rounded-full bg-[var(--accent-soft)] px-4 py-2 text-[13px] font-medium text-[var(--accent)] hover:opacity-85"
                   >
                     Append to Shoot
                   </button>
                   <button
                     type="button"
-                    onClick={() => applyAutoPlan("replace")}
+                    onClick={(e) => applyAutoPlan("replace", e)}
                     className="rounded-full bg-[var(--anchor-bg)] px-5 py-2 text-[13px] font-medium text-[var(--anchor-text)] hover:opacity-90"
                   >
                     Replace & Fill Shoot
@@ -2076,6 +2546,30 @@ export function ScriptView({ project, readOnly, onChange }: Props) {
               </div>
             </motion.div>
           </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Fullscreen Teleprompter Modal */}
+      <AnimatePresence>
+        {teleprompterSource && (
+          <TeleprompterModal
+            project={{ ...project, fullScript: draftFullScript }}
+            initialSource={teleprompterSource}
+            onClose={() => setTeleprompterSource(null)}
+          />
+        )}
+      </AnimatePresence>
+
+      {/* AI Script Writer Modal */}
+      <AnimatePresence>
+        {showScriptWriter && (
+          <AiScriptWriterModal
+            projectTitle={project.title}
+            cameraProfile={project.cameraProfile}
+            onApplyScriptOnly={handleApplyGeneratedScriptOnly}
+            onConfirmAndAutoGenerateAll={handleConfirmScriptAndAutoGen}
+            onClose={() => setShowScriptWriter(false)}
+          />
         )}
       </AnimatePresence>
     </div>

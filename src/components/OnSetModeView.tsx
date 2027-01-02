@@ -16,10 +16,12 @@ import {
   Maximize2,
   Download,
   X,
+  ScrollText,
 } from "lucide-react";
 import { Project, Shot, TakeLog } from "@/lib/types";
 import { generateId } from "@/lib/db";
 import { DigitalSlateModal } from "./DigitalSlateModal";
+import { TeleprompterModal } from "./TeleprompterModal";
 
 interface Props {
   project: Project;
@@ -39,6 +41,7 @@ export function OnSetModeView({ project, readOnly, onChange }: Props) {
   const [expandedTakesId, setExpandedTakesId] = useState<string | null>(null);
   const [slateShot, setSlateShot] = useState<Shot | null>(null);
   const [showSlate, setShowSlate] = useState(false);
+  const [showTeleprompter, setShowTeleprompter] = useState(false);
   const [fullscreenBoard, setFullscreenBoard] =
     useState<FullscreenBoard | null>(null);
 
@@ -238,6 +241,15 @@ export function OnSetModeView({ project, readOnly, onChange }: Props) {
             >
               <Clapperboard className="h-4 w-4" />
               Digital Slate
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowTeleprompter(true)}
+              title="Open fullscreen Teleprompter with auto-scroll & voice follow"
+              className="flex min-h-[44px] items-center gap-2 rounded-full bg-[var(--accent)] px-5 text-[13px] font-semibold text-white transition-transform hover:opacity-90 active:scale-95 whitespace-nowrap"
+            >
+              <ScrollText className="h-4 w-4" />
+              Teleprompter
             </button>
             <button
               type="button"
@@ -670,6 +682,17 @@ export function OnSetModeView({ project, readOnly, onChange }: Props) {
             readOnly={readOnly}
             onLogTake={appendTakeToShot}
             onClose={() => setShowSlate(false)}
+          />
+        )}
+      </AnimatePresence>
+
+      {/* Fullscreen Teleprompter Modal */}
+      <AnimatePresence>
+        {showTeleprompter && (
+          <TeleprompterModal
+            project={project}
+            initialSource={selectedSceneId !== "all" ? selectedSceneId : "full"}
+            onClose={() => setShowTeleprompter(false)}
           />
         )}
       </AnimatePresence>

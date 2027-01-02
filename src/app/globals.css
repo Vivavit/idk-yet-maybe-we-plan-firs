@@ -3,44 +3,60 @@
 
 :root {
   --bg-canvas: #D5E4F7;
-  --bg-surface: rgba(255, 255, 255, 0.46);
-  --bg-surface-solid: rgba(255, 255, 255, 0.82);
-  --bg-subtle: rgba(255, 255, 255, 0.44);
-  --bg-glass: rgba(255, 255, 255, 0.40);
-  --bg-glass-strong: rgba(255, 255, 255, 0.72);
-  --border-hairline: rgba(255, 255, 255, 0.62);
-  --border-specular: rgba(255, 255, 255, 0.92);
+  --bg-surface: rgba(255, 255, 255, 0.54);
+  --bg-surface-solid: rgba(255, 255, 255, 0.88);
+  --bg-subtle: rgba(255, 255, 255, 0.48);
+  --bg-glass: rgba(255, 255, 255, 0.46);
+  --bg-glass-strong: rgba(255, 255, 255, 0.78);
+  --border-hairline: rgba(255, 255, 255, 0.68);
+  --border-specular: rgba(255, 255, 255, 0.95);
   --text-primary: #0F172A;
   --text-secondary: #475569;
   --accent: #2563EB;
   --accent-soft: rgba(37, 99, 235, 0.13);
-  --accent-border: rgba(37, 99, 235, 0.30);
+  --accent-border: rgba(37, 99, 235, 0.32);
   --shadow-soft: 0 12px 34px rgba(30, 58, 138, 0.08), inset 0 1px 1px var(--border-specular);
-  --shadow-float: 0 18px 46px rgba(30, 58, 138, 0.12), inset 0 1px 1px var(--border-specular);
+  --shadow-hover: 0 16px 40px rgba(30, 58, 138, 0.13), inset 0 1px 1px var(--border-specular);
+  --shadow-float: 0 18px 46px rgba(30, 58, 138, 0.13), inset 0 1px 1px var(--border-specular);
   --anchor-bg: #0F172A;
   --anchor-text: #F8FAFC;
-  --ambient-bg: linear-gradient(135deg, #C3DAF7 0%, #D9E7FA 48%, #ECF2FB 100%);
+  --ambient-bg: linear-gradient(135deg, #C3DAF7 0%, #D9E7FA 48%, #EEF4FC 100%);
 }
 
 .dark {
   --bg-canvas: #09090B;
-  --bg-surface: rgba(24, 24, 28, 0.56);
-  --bg-surface-solid: rgba(32, 32, 37, 0.88);
-  --bg-subtle: rgba(255, 255, 255, 0.065);
-  --bg-glass: rgba(18, 18, 22, 0.54);
-  --bg-glass-strong: rgba(20, 20, 24, 0.84);
+  --bg-surface: rgba(24, 24, 29, 0.62);
+  --bg-surface-solid: rgba(32, 32, 38, 0.92);
+  --bg-subtle: rgba(255, 255, 255, 0.07);
+  --bg-glass: rgba(18, 18, 23, 0.60);
+  --bg-glass-strong: rgba(20, 20, 25, 0.88);
   --border-hairline: rgba(255, 255, 255, 0.11);
-  --border-specular: rgba(255, 255, 255, 0.16);
+  --border-specular: rgba(255, 255, 255, 0.17);
   --text-primary: #F5F5F7;
-  --text-secondary: #8E8E93;
+  --text-secondary: #94949D;
   --accent: #60A5FA;
-  --accent-soft: rgba(96, 165, 250, 0.16);
-  --accent-border: rgba(96, 165, 250, 0.34);
-  --shadow-soft: 0 12px 34px rgba(0, 0, 0, 0.42), inset 0 1px 0 var(--border-specular);
-  --shadow-float: 0 22px 54px rgba(0, 0, 0, 0.6), inset 0 1px 0 var(--border-specular);
+  --accent-soft: rgba(96, 165, 250, 0.17);
+  --accent-border: rgba(96, 165, 250, 0.36);
+  --shadow-soft: 0 12px 34px rgba(0, 0, 0, 0.44), inset 0 1px 0 var(--border-specular);
+  --shadow-hover: 0 18px 44px rgba(0, 0, 0, 0.56), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  --shadow-float: 0 22px 54px rgba(0, 0, 0, 0.62), inset 0 1px 0 var(--border-specular);
   --anchor-bg: #F5F5F7;
   --anchor-text: #09090B;
-  --ambient-bg: linear-gradient(135deg, #070709 0%, #121216 50%, #09090B 100%);
+  --ambient-bg: radial-gradient(circle at 18% 12%, rgba(37, 99, 235, 0.12), transparent 42%),
+    linear-gradient(135deg, #070709 0%, #111116 50%, #09090B 100%);
+}
+
+/* Smooth circular click-origin View Transition for Light <-> Dark theme */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+::view-transition-old(root) {
+  z-index: 1;
+}
+::view-transition-new(root) {
+  z-index: 9999;
 }
 
 * {
@@ -63,7 +79,22 @@ body {
   font-family: var(--font-inter), -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Segoe UI", Roboto, sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  transition: background-color 0.25s ease, color 0.25s ease;
+}
+
+/* Premium tactile button press feel */
+button:not(:disabled) {
+  cursor: pointer;
+  transition:
+    transform 150ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 180ms ease,
+    border-color 180ms ease,
+    color 180ms ease,
+    box-shadow 180ms ease,
+    opacity 180ms ease;
+}
+
+button:not(:disabled):active {
+  transform: scale(0.965);
 }
 
 button:focus-visible,
@@ -108,6 +139,11 @@ select:focus-visible {
   -webkit-backdrop-filter: blur(28px) saturate(185%);
   border: 1px solid var(--border-hairline);
   box-shadow: var(--shadow-soft);
+  transition: box-shadow 220ms ease, border-color 220ms ease, background-color 220ms ease;
+}
+
+.surface-card:hover {
+  box-shadow: var(--shadow-hover);
 }
 
 .surface-subtle {

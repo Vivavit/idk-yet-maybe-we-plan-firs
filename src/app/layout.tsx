@@ -2,6 +2,8 @@ import type { Metadata, Viewport } from "next";
 import { Inter } from "next/font/google";
 import "./globals.css";
 import { ThemeProvider } from "@/lib/theme";
+import { RoamingCapybara } from "@/components/RoamingCapybara";
+import { FlyToTabsOverlay } from "@/components/FlyToTabsOverlay";
 
 const inter = Inter({
   subsets: ["latin"],
@@ -44,7 +46,11 @@ export default function RootLayout({
   return (
     <html lang="en" className={inter.variable} suppressHydrationWarning>
       <body className="min-h-screen antialiased selection:bg-[var(--accent-soft)] selection:text-[var(--accent)]">
-        <ThemeProvider>{children}</ThemeProvider>
+        <ThemeProvider>
+          {children}
+          <RoamingCapybara />
+          <FlyToTabsOverlay />
+        </ThemeProvider>
       </body>
     </html>
   );

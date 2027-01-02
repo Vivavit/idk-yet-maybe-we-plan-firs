@@ -115,7 +115,7 @@ export function CuteTransitionLoader({
           </motion.svg>
 
           <CuteAnimalArt
-            animal={animal}
+            framed
             mood="loading"
             className="h-24 w-24 drop-shadow-[0_10px_18px_rgba(146,96,52,0.18)]"
           />

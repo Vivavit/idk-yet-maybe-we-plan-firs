@@ -49,6 +49,7 @@ import { FriendAvatar, ProfileModal } from "@/components/ProfileModal";
 import { LiveCursors } from "@/components/LiveCursors";
 import { AppLogo, CuteSlateBuddy, CuteThemeIcon } from "@/components/AppIcons";
 import { CuteTransitionLoader } from "@/components/CuteTransitionLoader";
+import { subscribeTabArrivals } from "@/lib/mascot";
 
 const SPRING = { type: "spring" as const, stiffness: 380, damping: 32 };
 
@@ -107,11 +108,47 @@ export default function ProjectWorkspacePage() {
   const [syncError, setSyncError] = useState<string | null>(null);
   const [savedFromShareNotice, setSavedFromShareNotice] = useState(false);
   const [introDone, setIntroDone] = useState(false);
+  const [tabArrivals, setTabArrivals] = useState<
+    Partial<Record<WorkspaceTab, { count: number; pulseKey: number }>>
+  >({});
+  const arrivalTimersRef = useRef<
+    Partial<Record<WorkspaceTab, ReturnType<typeof setTimeout>>>
+  >({});
 
   useEffect(() => {
     const t = setTimeout(() => setIntroDone(true), 420);
     return () => clearTimeout(t);
   }, [shareCode]);
+
+  useEffect(() => {
+    const unsub = subscribeTabArrivals((evt) => {
+      setTabArrivals((prev) => {
+        const existing = prev[evt.tab];
+        return {
+          ...prev,
+          [evt.tab]: {
+            count: (existing?.count || 0) + evt.count,
+            pulseKey: Date.now() + Math.random(),
+          },
+        };
+      });
+      const existingTimer = arrivalTimersRef.current[evt.tab];
+      if (existingTimer) clearTimeout(existingTimer);
+      arrivalTimersRef.current[evt.tab] = setTimeout(() => {
+        setTabArrivals((prev) => {
+          const next = { ...prev };
+          delete next[evt.tab];
+          return next;
+        });
+      }, 2800);
+    });
+    return () => {
+      unsub();
+      Object.values(arrivalTimersRef.current).forEach((tm) => {
+        if (tm) clearTimeout(tm);
+      });
+    };
+  }, []);
 
   // Friend Profile (Name + Avatar)
   const [profile, setProfile] = useState<FriendProfile | null>(null);
@@ -586,15 +623,27 @@ export default function ProjectWorkspacePage() {
               {TABS.map((tab) => {
                 const isActive = activeTab === tab.id;
                 const tabPeers = peers.filter((p) => p.tab === tab.id);
+                const arrival = tabArrivals[tab.id];
                 return (
-                  <button
+                  <motion.button
                     key={tab.id}
                     type="button"
+                    data-fly-target={tab.id}
                     onClick={() => setActiveTab(tab.id)}
+                    animate={
+                      arrival
+                        ? { scale: [1, 1.06, 1] }
+                        : { scale: 1 }
+                    }
+                    transition={{ duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
                     className={`relative flex w-full items-center justify-between rounded-[16px] px-3.5 py-2.5 text-[13px] font-medium transition-colors ${
                       isActive
                         ? "text-white"
                         : "text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+                    } ${
+                      arrival
+                        ? "ring-2 ring-[#3B82F6]/65 ring-offset-1 ring-offset-transparent"
+                        : ""
                     }`}
                   >
                     {isActive && (
@@ -608,18 +657,38 @@ export default function ProjectWorkspacePage() {
                       {tab.icon}
                       {tab.label}
                     </span>
-                    {tabPeers.length > 0 && (
-                      <span className="relative z-10 flex -space-x-1.5">
-                        {tabPeers.slice(0, 3).map((tp) => (
-                          <FriendAvatar
-                            key={tp.sessionId}
-                            profile={tp.profile}
-                            size="xs"
-                          />
-                        ))}
-                      </span>
-                    )}
-                  </button>
+                    <span className="relative z-10 flex items-center gap-1.5">
+                      <AnimatePresence>
+                        {arrival && (
+                          <motion.span
+                            key={arrival.pulseKey}
+                            initial={{ opacity: 0, scale: 0.65, y: 4 }}
+                            animate={{ opacity: 1, scale: 1, y: 0 }}
+                            exit={{ opacity: 0, scale: 0.75, y: -4 }}
+                            transition={{ duration: 0.22 }}
+                            className={`rounded-full px-2 py-0.5 font-mono text-[10.5px] font-semibold tabular-nums shadow-sm ${
+                              isActive
+                                ? "bg-white/25 text-white"
+                                : "bg-[#2563EB] text-white"
+                            }`}
+                          >
+                            +{arrival.count}
+                          </motion.span>
+                        )}
+                      </AnimatePresence>
+                      {tabPeers.length > 0 && (
+                        <span className="flex -space-x-1.5">
+                          {tabPeers.slice(0, 3).map((tp) => (
+                            <FriendAvatar
+                              key={tp.sessionId}
+                              profile={tp.profile}
+                              size="xs"
+                            />
+                          ))}
+                        </span>
+                      )}
+                    </span>
+                  </motion.button>
                 );
               })}
             </nav>
@@ -759,51 +828,48 @@ export default function ProjectWorkspacePage() {
             </div>
           )}
 
-          <AnimatePresence mode="wait" initial={false}>
-            <motion.div
-              key={activeTab}
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -6 }}
-              transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-            >
-              {activeTab === "script" && (
-                <ScriptView
-                  project={project}
-                  readOnly={readOnly}
-                  onChange={handleProjectChange}
-                />
-              )}
-              {activeTab === "shots" && (
-                <ShotListView
-                  project={project}
-                  readOnly={readOnly}
-                  onChange={handleProjectChange}
-                />
-              )}
-              {activeTab === "moodboard" && (
-                <MoodboardView
-                  project={project}
-                  readOnly={readOnly}
-                  onChange={handleProjectChange}
-                />
-              )}
-              {activeTab === "prep" && (
-                <ShootPrepView
-                  project={project}
-                  readOnly={readOnly}
-                  onChange={handleProjectChange}
-                />
-              )}
-              {activeTab === "onset" && (
-                <OnSetModeView
-                  project={project}
-                  readOnly={readOnly}
-                  onChange={handleProjectChange}
-                />
-              )}
-            </motion.div>
-          </AnimatePresence>
+          <motion.div
+            key={activeTab}
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+          >
+            {activeTab === "script" && (
+              <ScriptView
+                project={project}
+                readOnly={readOnly}
+                onChange={handleProjectChange}
+              />
+            )}
+            {activeTab === "shots" && (
+              <ShotListView
+                project={project}
+                readOnly={readOnly}
+                onChange={handleProjectChange}
+              />
+            )}
+            {activeTab === "moodboard" && (
+              <MoodboardView
+                project={project}
+                readOnly={readOnly}
+                onChange={handleProjectChange}
+              />
+            )}
+            {activeTab === "prep" && (
+              <ShootPrepView
+                project={project}
+                readOnly={readOnly}
+                onChange={handleProjectChange}
+              />
+            )}
+            {activeTab === "onset" && (
+              <OnSetModeView
+                project={project}
+                readOnly={readOnly}
+                onChange={handleProjectChange}
+              />
+            )}
+          </motion.div>
         </main>
       </div>
 
@@ -812,11 +878,15 @@ export default function ProjectWorkspacePage() {
         <div className="glass-surface flex items-center justify-around rounded-full px-2 py-2">
           {TABS.map((tab) => {
             const isActive = activeTab === tab.id;
+            const arrival = tabArrivals[tab.id];
             return (
-              <button
+              <motion.button
                 key={tab.id}
                 type="button"
+                data-fly-target={tab.id}
                 onClick={() => setActiveTab(tab.id)}
+                animate={arrival ? { scale: [1, 1.12, 1] } : { scale: 1 }}
+                transition={{ duration: 0.3 }}
                 className={`relative flex flex-col items-center gap-0.5 rounded-full px-3 py-1.5 text-[10px] font-medium transition-colors ${
                   isActive
                     ? "text-white"
@@ -830,9 +900,22 @@ export default function ProjectWorkspacePage() {
                     className="absolute inset-0 rounded-full bg-gradient-to-r from-[#3B82F6] to-[#2563EB]"
                   />
                 )}
+                <AnimatePresence>
+                  {arrival && (
+                    <motion.span
+                      key={arrival.pulseKey}
+                      initial={{ opacity: 0, y: 4, scale: 0.6 }}
+                      animate={{ opacity: 1, y: -6, scale: 1 }}
+                      exit={{ opacity: 0, y: -12, scale: 0.7 }}
+                      className="pointer-events-none absolute -top-3 right-0 z-20 rounded-full bg-[#2563EB] px-1.5 py-0.5 font-mono text-[9.5px] font-semibold tabular-nums text-white shadow-md"
+                    >
+                      +{arrival.count}
+                    </motion.span>
+                  )}
+                </AnimatePresence>
                 <span className="relative z-10">{tab.icon}</span>
                 <span className="relative z-10">{tab.shortLabel}</span>
-              </button>
+              </motion.button>
             );
           })}
         </div>

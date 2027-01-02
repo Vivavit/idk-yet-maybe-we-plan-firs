@@ -1,31 +1,28 @@
 "use client";
 
 import React, { useState } from "react";
-import { AnimatePresence, motion } from "framer-motion";
-import { Sun, Moon, Repeat } from "lucide-react";
-import { useMascotAnimal } from "@/lib/mascot";
+import { motion } from "framer-motion";
+import { Sun, Moon, Eye, EyeOff } from "lucide-react";
+import { dispatchCapyCommand, useCapyMode } from "@/lib/mascot";
 import { CuteAnimalArt } from "./CuteAnimalArt";
 
 const SPRING = { type: "spring" as const, stiffness: 360, damping: 26 };
 
 export function CuteThemeIcon({ theme }: { theme: "light" | "dark" }) {
   return (
-    <AnimatePresence mode="wait" initial={false}>
-      <motion.span
-        key={theme}
-        initial={{ rotate: -35, scale: 0.7, opacity: 0 }}
-        animate={{ rotate: 0, scale: 1, opacity: 1 }}
-        exit={{ rotate: 35, scale: 0.7, opacity: 0 }}
-        transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-        className="flex items-center justify-center"
-      >
-        {theme === "dark" ? (
-          <Sun className="h-4 w-4 text-amber-400" />
-        ) : (
-          <Moon className="h-4 w-4" />
-        )}
-      </motion.span>
-    </AnimatePresence>
+    <motion.span
+      key={theme}
+      initial={{ rotate: theme === "dark" ? -90 : 90, scale: 0.6, opacity: 0 }}
+      animate={{ rotate: 0, scale: 1, opacity: 1 }}
+      transition={{ type: "spring", stiffness: 420, damping: 22 }}
+      className="flex items-center justify-center"
+    >
+      {theme === "dark" ? (
+        <Sun className="h-4 w-4 text-amber-400 drop-shadow-[0_0_8px_rgba(251,191,36,0.55)]" />
+      ) : (
+        <Moon className="h-4 w-4 text-slate-700" />
+      )}
+    </motion.span>
   );
 }
 
@@ -34,7 +31,6 @@ export function CuteEmptyClappy({
 }: {
   variant?: "shoot" | "shared" | "folder";
 }) {
-  const [animal] = useMascotAnimal();
   const nestBg =
     variant === "shared"
       ? "bg-indigo-500/10"
@@ -44,12 +40,12 @@ export function CuteEmptyClappy({
 
   return (
     <div
-      className={`relative mb-3 flex h-20 w-20 items-center justify-center rounded-full ${nestBg}`}
+      className={`relative mb-3 flex h-24 w-24 items-center justify-center rounded-full ${nestBg}`}
     >
       <CuteAnimalArt
-        animal={animal}
+        framed
         mood="idle"
-        className="h-16 w-16 drop-shadow-sm"
+        className="h-20 w-20 drop-shadow-sm"
       />
     </div>
   );
@@ -75,17 +71,9 @@ export function AppLogo({ className = "h-9 w-9" }: { className?: string }) {
 const CAPY_CHEERS = [
   "Stay chill, let's roll.",
   "Frame looks crisp.",
-  "Don't forget audio!",
+  "Don't forget room tone!",
   "Golden hour ready.",
   "Yuzu vibes on set.",
-];
-
-const CAT_CHEERS = [
-  "Purr-fect framing.",
-  "Lights, camera, nap!",
-  "Don't forget audio!",
-  "Golden hour ready.",
-  "Pawsitively rolling.",
 ];
 
 export function CuteSlateBuddy({
@@ -95,39 +83,57 @@ export function CuteSlateBuddy({
   progress?: number;
   compact?: boolean;
 }) {
-  const [animal, setAnimal] = useMascotAnimal();
+  const [capyMode, setCapyMode] = useCapyMode();
   const [happy, setHappy] = useState(false);
   const [cheerIdx, setCheerIdx] = useState(-1);
 
   const isWrap = progress >= 100;
-  const cheers = animal === "cat" ? CAT_CHEERS : CAPY_CHEERS;
-  const buddyName = animal === "cat" ? "Mochi" : "Capy";
 
   const statusLine =
-    cheerIdx >= 0
-      ? cheers[cheerIdx % cheers.length]
-      : isWrap
-        ? "That's a wrap!"
-        : progress >= 50
-          ? "Halfway there!"
-          : progress > 0
-            ? "Rolling nicely!"
-            : "Tap me for luck";
+    capyMode === "hidden"
+      ? "Hidden · Tap to call"
+      : capyMode === "sleep"
+        ? "Napping · Tap to wake"
+        : cheerIdx >= 0
+          ? CAPY_CHEERS[cheerIdx % CAPY_CHEERS.length]
+          : isWrap
+            ? "That's a wrap!"
+            : progress >= 50
+              ? "Halfway there!"
+              : progress > 0
+                ? "Rolling nicely!"
+                : "Roaming studio";
 
   const handleTap = () => {
+    if (capyMode === "hidden" || capyMode === "sleep") {
+      setCapyMode("roam");
+      dispatchCapyCommand({ type: "summon", quote: "Capy is back on set!" });
+    } else {
+      dispatchCapyCommand({ type: "pet" });
+    }
     setHappy(true);
-    setCheerIdx((prev) => (prev + 1) % cheers.length);
-    setTimeout(() => setHappy(false), 480);
+    setCheerIdx((prev) => (prev + 1) % CAPY_CHEERS.length);
+    setTimeout(() => setHappy(false), 520);
   };
 
-  const handleToggleAnimal = (e: React.MouseEvent) => {
+  const handleCycleMode = (e: React.MouseEvent) => {
     e.stopPropagation();
-    const next = animal === "capybara" ? "cat" : "capybara";
-    setAnimal(next);
-    setCheerIdx(-1);
-    setHappy(true);
-    setTimeout(() => setHappy(false), 420);
+    if (capyMode === "roam") {
+      setCapyMode("sleep");
+    } else if (capyMode === "sleep") {
+      setCapyMode("hidden");
+    } else {
+      setCapyMode("roam");
+      dispatchCapyCommand({ type: "summon" });
+    }
   };
+
+  const modeActionTitle =
+    capyMode === "roam"
+      ? "Put Capy to sleep"
+      : capyMode === "sleep"
+        ? "Hide Capy"
+        : "Summon Capy back";
 
   return (
     <motion.div
@@ -143,27 +149,24 @@ export function CuteSlateBuddy({
         className="flex min-w-0 flex-1 items-center gap-2.5 text-left active:scale-[0.98] transition-transform"
       >
         <div className="relative flex h-11 w-11 shrink-0 items-center justify-center">
-          <AnimatePresence mode="wait" initial={false}>
-            <motion.div
-              key={animal}
-              initial={{ scale: 0.8, opacity: 0, rotate: -6 }}
-              animate={{ scale: 1, opacity: 1, rotate: 0 }}
-              exit={{ scale: 0.8, opacity: 0, rotate: 6 }}
-              transition={{ duration: 0.18 }}
-              className="flex h-11 w-11 items-center justify-center"
-            >
-              <CuteAnimalArt
-                animal={animal}
-                mood={isWrap || happy ? "happy" : "idle"}
-                className="h-11 w-11"
-              />
-            </motion.div>
-          </AnimatePresence>
+          <CuteAnimalArt
+            framed
+            mood={
+              capyMode === "sleep"
+                ? "sleep"
+                : isWrap || happy
+                  ? "happy"
+                  : "idle"
+            }
+            className={`h-11 w-11 transition-opacity ${
+              capyMode === "hidden" ? "opacity-55" : "opacity-100"
+            }`}
+          />
         </div>
 
         <div className="min-w-0 flex-1">
           <p className="text-[11.5px] font-semibold tracking-[-0.01em] text-[var(--text-primary)]">
-            {buddyName}
+            Capy
           </p>
           <p className="truncate text-[11px] text-[var(--text-secondary)] group-hover:text-[var(--accent)]">
             {statusLine}
@@ -173,20 +176,18 @@ export function CuteSlateBuddy({
 
       <button
         type="button"
-        onClick={handleToggleAnimal}
-        title={
-          animal === "capybara"
-            ? "Switch buddy to Cat (Mochi)"
-            : "Switch buddy to Capybara (Capy)"
-        }
-        aria-label={
-          animal === "capybara"
-            ? "Switch mascot to Cat"
-            : "Switch mascot to Capybara"
-        }
-        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[var(--text-secondary)] opacity-70 transition-all hover:bg-[var(--bg-surface-solid)] hover:text-[var(--text-primary)] hover:opacity-100"
+        onClick={handleCycleMode}
+        title={modeActionTitle}
+        aria-label={modeActionTitle}
+        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[var(--text-secondary)] opacity-75 transition-all hover:bg-[var(--bg-surface-solid)] hover:text-[var(--text-primary)] hover:opacity-100"
       >
-        <Repeat className="h-3.5 w-3.5" />
+        {capyMode === "roam" ? (
+          <Moon className="h-3.5 w-3.5" />
+        ) : capyMode === "sleep" ? (
+          <EyeOff className="h-3.5 w-3.5" />
+        ) : (
+          <Eye className="h-3.5 w-3.5 text-[var(--accent)]" />
+        )}
       </button>
     </motion.div>
   );

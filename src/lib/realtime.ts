@@ -62,6 +62,8 @@ export function connectShootRoom(
       },
     });
 
+    let isSubscribed = false;
+
     channel
       .on("presence", { event: "sync" }, () => {
         const state = channel.presenceState<{
@@ -102,7 +104,8 @@ export function connectShootRoom(
         emitPeers();
       })
       .subscribe(async (status) => {
-        if (status === "SUBSCRIBED") {
+        isSubscribed = status === "SUBSCRIBED";
+        if (isSubscribed) {
           await channel.track({ profile: currentProfile, tab: currentTab });
         }
       });
@@ -110,13 +113,18 @@ export function connectShootRoom(
     return {
       updateTab(tab) {
         currentTab = tab;
-        channel.track({ profile: currentProfile, tab: currentTab });
+        if (isSubscribed) {
+          channel.track({ profile: currentProfile, tab: currentTab });
+        }
       },
       updateProfile(profile) {
         currentProfile = profile;
-        channel.track({ profile: currentProfile, tab: currentTab });
+        if (isSubscribed) {
+          channel.track({ profile: currentProfile, tab: currentTab });
+        }
       },
       updateCursor(xPct, yPct) {
+        if (!isSubscribed) return;
         const now = Date.now();
         if (now - lastCursorSent < 55) return;
         lastCursorSent = now;
@@ -133,6 +141,7 @@ export function connectShootRoom(
         });
       },
       disconnect() {
+        isSubscribed = false;
         sb.removeChannel(channel);
       },
     };
